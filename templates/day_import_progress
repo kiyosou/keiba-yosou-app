@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}取り込み中{% endblock %}
+{% block content %}
+<h1>取り込み中</h1>
+<div class="card">
+    <h2>{{ day_label }}</h2>
+    <p id="import-message">準備しています</p>
+
+    <div style="width:100%; height:22px; border:1px solid var(--border); border-radius:11px; overflow:hidden; background:transparent;">
+        <div id="import-bar" style="height:100%; width:0%; background:var(--accent, #3a7bd5); transition:width 0.4s ease;"></div>
+    </div>
+
+    <p id="import-count" style="margin-top:0.6rem;">0%</p>
+    <p class="empty-message" id="import-error" style="display:none;"></p>
+    <p id="import-link" style="display:none;"><a href="/day-import/result/{{ job_id }}">結果を見る</a></p>
+</div>
+
+<script>
+(function () {
+    const jobId = "{{ job_id }}";
+    const bar = document.getElementById("import-bar");
+    const msg = document.getElementById("import-message");
+    const count = document.getElementById("import-count");
+    const err = document.getElementById("import-error");
+    const link = document.getElementById("import-link");
+    let failures = 0;
+
+    async function poll() {
+        try {
+            const res = await fetch("/day-import/status/" + jobId, { cache: "no-store" });
+            if (!res.ok) throw new Error("status " + res.status);
+            const s = await res.json();
+            failures = 0;
+
+            bar.style.width = s.percent + "%";
+            msg.textContent = s.message;
+            count.textContent = s.percent + "%(" + s.done_horses + " / " + s.total_horses + " 頭、"
+                + s.done_races + " / " + s.total_races + " レース)";
+
+            if (s.state === "done") {
+                window.location.href = "/day-import/result/" + jobId;
+                return;
+            }
+            if (s.state === "error") {
+                err.textContent = s.message;
+                err.style.display = "block";
+                link.style.display = "block";
+                return;
+            }
+        } catch (e) {
+            failures += 1;
+            if (failures >= 10) {
+                err.textContent = "進み具合を確認できません。アプリが止まっていないか、黒い画面を確認してください。";
+                err.style.display = "block";
+                link.style.display = "block";
+                return;
+            }
+        }
+        setTimeout(poll, 700);
+    }
+    poll();
+})();
+</script>
+{% endblock %}

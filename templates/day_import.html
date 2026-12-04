@@ -46,7 +46,8 @@
 <div class="card">
     <p>Claudeが作った「D/R/H/P形式」の出走表ファイル(.txt)を選ぶか、中身を下に貼り付けてください。レースと出走馬をまとめて登録し、過去走内容のスコアを基準タイムから自動で計算します。</p>
     <p>コース適性と展開は5.0で仮登録されるので、ランキング画面で調整してください。</p>
-    <form action="/day-import" method="post" enctype="multipart/form-data">
+    <form action="/day-import" method="post" enctype="multipart/form-data"
+          onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">
         <p><input type="file" name="upload" accept=".txt"></p>
         <textarea name="raw_text" rows="14" style="width:100%; font-family:inherit; padding:0.6rem; border:1px solid var(--border); border-radius:4px;">{{ raw_text }}</textarea>
         <p><label><input type="checkbox" name="overwrite" value="1"> 同じ日・場・レース番号がすでにあれば上書きする</label></p>
