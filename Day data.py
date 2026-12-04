@@ -1,0 +1,138 @@
+"""1日分の出走表データ(D/R/H/P 形式のテキスト)を読み取るための関数。
+
+テキストの書き方:
+    D|日付|競馬場
+    R|レース番号|レース名|クラス条件|芝/ダート|距離
+    H|枠|馬番|馬名|性齢|斤量|騎手
+    P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F
+「#」で始まる行と空行は読み飛ばす。未発表の項目は空欄のままでよい。
+"""
+import re
+import unicodedata
+
+from parsing import time_str_to_seconds, infer_running_style
+
+
+def _to_int(value: str):
+    value = (value or "").strip()
+    return int(value) if value.isdigit() else None
+
+
+def _parse_course(text: str):
+    """「芝2000」「ダ1800」「ダート1800」→ ("芝", 2000) / ("ダート", 1800)"""
+    m = re.match(r"^(芝|ダート|ダ)(\d+)", (text or "").strip())
+    if not m:
+        return None, None
+    surface = "芝" if m.group(1) == "芝" else "ダート"
+    return surface, int(m.group(2))
+
+
+def _normalize_surface(text: str) -> str:
+    text = (text or "").strip()
+    if text.startswith("ダ"):
+        return "ダート"
+    if text.startswith("芝"):
+        return "芝"
+    return text
+
+
+def parse_day_text(text: str) -> dict:
+    text = unicodedata.normalize("NFKC", text or "")
+    day = {"date": "", "venue": "", "races": [], "errors": []}
+    race = None
+    horse = None
+
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        cols = [c.strip() for c in line.split("|")]
+        kind = cols[0]
+
+        if kind == "D":
+            day["date"] = cols[1] if len(cols) > 1 else ""
+            day["venue"] = cols[2] if len(cols) > 2 else ""
+
+        elif kind == "R":
+            cols += [""] * (6 - len(cols))
+            race = {
+                "number": _to_int(cols[1]),
+                "name": cols[2],
+                "condition": cols[3],
+                "surface": _normalize_surface(cols[4]),
+                "distance": _to_int(cols[5]),
+                "horses": [],
+            }
+            if race["number"] is None or race["distance"] is None:
+                day["errors"].append(f"{line_no}行目: レース番号か距離が読めません")
+            day["races"].append(race)
+            horse = None
+
+        elif kind == "H":
+            if race is None:
+                day["errors"].append(f"{line_no}行目: R行より前に馬が書かれています")
+                continue
+            cols += [""] * (7 - len(cols))
+            horse = {
+                "waku": _to_int(cols[1]),
+                "umaban": _to_int(cols[2]),
+                "name": cols[3],
+                "sex_age": cols[4],
+                "weight": cols[5],
+                "jockey": cols[6],
+                "past_races": [],
+            }
+            if not horse["name"]:
+                day["errors"].append(f"{line_no}行目: 馬名がありません")
+                continue
+            race["horses"].append(horse)
+
+        elif kind == "P":
+            if horse is None:
+                day["errors"].append(f"{line_no}行目: H行より前に近走が書かれています")
+                continue
+            cols += [""] * (11 - len(cols))
+            surface, distance = _parse_course(cols[6])
+            time_str = cols[8]
+            seconds = time_str_to_seconds(time_str) if re.match(r"^\d", time_str) else 0.0
+            # JRAの馬柱は「2勝ク」のように略すので「2勝クラス」に戻す
+            class_text = re.sub(r"(\d勝ク)(?!ラス)", r"\1ラス", cols[3])
+            horse["past_races"].append({
+                "date": cols[1],
+                "venue": cols[2],
+                "race_class_text": class_text,
+                "finish": cols[4],
+                "field_size": cols[5],
+                "surface": surface,
+                "distance": distance,
+                "going": cols[7],
+                "time": time_str,
+                "time_seconds": seconds,
+                "corners": cols[9],
+                "final_3f": cols[10],
+            })
+
+        else:
+            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P のどれでもありません")
+
+    return day
+
+
+def guess_running_style(past_races: list[dict]) -> str:
+    """前走の最後のコーナー通過順から脚質を推定する(前走が無ければ「不明」)。"""
+    for pr in past_races:
+        nums = [int(n) for n in re.findall(r"\d+", pr.get("corners", ""))]
+        if nums:
+            return infer_running_style(nums[-1])
+    return "不明"
+
+
+def scorable_past_races(past_races: list[dict], limit: int = 3) -> list[dict]:
+    """スコア計算に使える(距離・馬場・タイムがそろった)近走を新しい順に最大 limit 走返す。"""
+    usable = [
+        pr for pr in past_races
+        if pr["surface"] and pr["distance"] and pr["time_seconds"]
+        and "障害" not in pr["race_class_text"]
+        and not pr["final_3f"].startswith("1F")  # 障害レースは上がりが「1F」で書かれる
+    ]
+    return usable[:limit]
