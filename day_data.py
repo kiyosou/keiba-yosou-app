@@ -4,7 +4,7 @@
     D|日付|競馬場
     R|レース番号|レース名|クラス条件|芝/ダート|距離
     H|枠|馬番|馬名|性齢|斤量|騎手
-    P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F
+    P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F|騎手|斤量  (騎手・斤量は無くてもよい)
 「#」で始まる行と空行は読み飛ばす。未発表の項目は空欄のままでよい。
 """
 import re
@@ -16,6 +16,13 @@ from parsing import time_str_to_seconds, infer_running_style
 def _to_int(value: str):
     value = (value or "").strip()
     return int(value) if value.isdigit() else None
+
+
+def _to_float(value: str):
+    try:
+        return float((value or "").strip())
+    except ValueError:
+        return None
 
 
 def _parse_course(text: str):
@@ -79,7 +86,8 @@ def parse_day_text(text: str) -> dict:
                 "name": cols[3],
                 "sex_age": cols[4],
                 "weight": cols[5],
-                "jockey": cols[6],
+                "weight_value": _to_float(cols[5]),
+                "jockey": re.sub(r"^[▲△☆★◇]", "", cols[6]),
                 "past_races": [],
             }
             if not horse["name"]:
@@ -91,7 +99,7 @@ def parse_day_text(text: str) -> dict:
             if horse is None:
                 day["errors"].append(f"{line_no}行目: H行より前に近走が書かれています")
                 continue
-            cols += [""] * (11 - len(cols))
+            cols += [""] * (13 - len(cols))
             surface, distance = _parse_course(cols[6])
             time_str = cols[8]
             seconds = time_str_to_seconds(time_str) if re.match(r"^\d", time_str) else 0.0
@@ -110,6 +118,8 @@ def parse_day_text(text: str) -> dict:
                 "time_seconds": seconds,
                 "corners": cols[9],
                 "final_3f": cols[10],
+                "jockey": re.sub(r"^[▲△☆★◇]", "", cols[11]),
+                "weight": _to_float(cols[12]),
             })
 
         else:

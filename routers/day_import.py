@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from database import engine
 from models import Race, Horse, StandardTime
+from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual
 from templates import templates
 from parsing import age_category_from_sex_age, infer_class
 from day_data import parse_day_text, guess_running_style, scorable_past_races
@@ -82,6 +83,13 @@ def _run_import(job_id: str, day: dict, overwrite: bool):
                 if existing:
                     race = existing
                     for old in session.exec(select(Horse).where(Horse.race_id == race.id)).all():
+                        # レーティング用に保存していた当日情報・過去走・手動の加減点も消す
+                        for pr in session.exec(select(PastRun).where(PastRun.horse_id == old.id)).all():
+                            session.delete(pr)
+                        for model in (HorseEntry, RatingManual):
+                            extra = session.get(model, old.id)
+                            if extra:
+                                session.delete(extra)
                         session.delete(old)
                     race.race_name = r["name"]
                     race.surface = r["surface"]
@@ -104,6 +112,10 @@ def _run_import(job_id: str, day: dict, overwrite: bool):
                 session.commit()
                 session.refresh(race)
 
+                info = session.get(RaceInfo, race.id) or RaceInfo(race_id=race.id)
+                info.condition = r["condition"]
+                session.add(info)
+
                 horse_rows = []
                 for h in r["horses"]:
                     age_category = age_category_from_sex_age(h["sex_age"])
@@ -113,7 +125,7 @@ def _run_import(job_id: str, day: dict, overwrite: bool):
 
                     memo_parts = [p for p in (h["sex_age"], h["jockey"],
                                               f"{h['weight']}kg" if h["weight"] else "") if p]
-                    session.add(Horse(
+                    horse = Horse(
                         race_id=race.id,
                         name=h["name"],
                         waku=h["waku"],
@@ -123,7 +135,22 @@ def _run_import(job_id: str, day: dict, overwrite: bool):
                         past_performance_score=score_info["score"],
                         course_aptitude_score=5.0,
                         pace_score=5.0,
-                    ))
+                    )
+                    session.add(horse)
+                    session.flush()   # horse.id を確定させる
+
+                    # レーティング用: 当日の情報と過去走を保存する
+                    session.add(HorseEntry(horse_id=horse.id, sex_age=h["sex_age"],
+                                           weight=h.get("weight_value"), jockey=h["jockey"]))
+                    for idx, pr in enumerate(h["past_races"]):
+                        session.add(PastRun(
+                            horse_id=horse.id, run_index=idx, date=pr["date"], venue=pr["venue"],
+                            class_text=pr["race_class_text"], finish=pr["finish"],
+                            field_size=pr["field_size"], surface=pr["surface"] or "",
+                            distance=pr["distance"], going=pr["going"], time_str=pr["time"],
+                            time_seconds=pr["time_seconds"], corners=pr["corners"],
+                            final_3f=pr["final_3f"], jockey=pr.get("jockey", ""), weight=pr.get("weight"),
+                        ))
                     horse_rows.append({
                         "umaban": h["umaban"],
                         "name": h["name"],

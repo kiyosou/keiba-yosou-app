@@ -1,0 +1,74 @@
+"""レーティング(加点・減点方式)で使うテーブル。
+
+create_all は「まだ無いテーブル」しか作らないので、既存の Race / Horse には列を足さず、
+別のテーブルとして持たせている。
+"""
+from sqlmodel import SQLModel, Field
+
+
+class RaceInfo(SQLModel, table=True):
+    """レースの条件(「3歳以上2勝クラス」「オープン GⅡ」など)。1日分取り込みのときに保存する。"""
+    race_id: int = Field(primary_key=True)
+    condition: str = ""
+
+
+class HorseEntry(SQLModel, table=True):
+    """出走馬の当日の情報(性齢・斤量・騎手)。"""
+    horse_id: int = Field(primary_key=True)
+    sex_age: str = ""
+    weight: float | None = None
+    jockey: str = ""
+
+
+class PastRun(SQLModel, table=True):
+    """出走馬の過去走(新しい順に run_index = 0, 1, 2 ...)。"""
+    id: int | None = Field(default=None, primary_key=True)
+    horse_id: int = Field(index=True)
+    run_index: int = 0
+    date: str = ""
+    venue: str = ""
+    class_text: str = ""
+    finish: str = ""
+    field_size: str = ""
+    surface: str = ""          # 芝 / ダート / 空(読めないとき)
+    distance: int | None = None
+    going: str = ""
+    time_str: str = ""
+    time_seconds: float = 0.0
+    corners: str = ""
+    final_3f: str = ""
+    jockey: str = ""
+    weight: float | None = None
+
+
+class RatingSetting(SQLModel, table=True):
+    """クラスの基礎点・時計の換算・加減点ルールの点数。画面から変更できる。"""
+    key: str = Field(primary_key=True)
+    label: str = ""
+    kind: str = "rule"         # base(クラスの基礎点) / param(計算の係数) / rule(加減点)
+    value: float = 0.0
+    text: str = ""             # 上位騎手の一覧など、文字で持つ設定
+    enabled: bool = True
+    sort: int = 0
+    note: str = ""
+
+
+class RatingManual(SQLModel, table=True):
+    """馬ごとの手動の加減点(パドックの印象などを自分で足し引きする)。"""
+    horse_id: int = Field(primary_key=True)
+    points: float = 0.0
+    note: str = ""
+
+
+class LearnRun(SQLModel, table=True):
+    """結果から加減点を学習した記録。"""
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: str = ""
+    n_races: int = 0
+    n_train_races: int = 0
+    n_test_races: int = 0
+    n_samples: int = 0
+    weights_json: str = ""      # 学習した重み {キー: 値}
+    suggested_json: str = ""    # 重みを「能力値何点ぶんか」に直した点数 {キー: 点}
+    metrics_json: str = ""      # 混同行列・F値など
+    params_json: str = ""       # 学習率・正則化などの設定

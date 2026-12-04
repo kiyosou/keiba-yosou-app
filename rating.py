@@ -1,0 +1,350 @@
+"""レーティング(加点・減点方式)の計算。
+
+合計点 = 能力値 + 当日の加減点(ルールごと) + 手動の加減点
+
+■ 能力値
+  過去走1走ごとに「走りの内容点」を出し、直近4走のうち良い2走の平均をとる。
+    走りの内容点 = そのレースのクラスの基礎点 + 時計の補正
+    ・クラスの基礎点 … そのクラスを「平均的な勝ちタイムで勝った馬」の点(未勝利40、G1 100 など)
+    ・時計の補正 …… 基準タイム(勝ちタイムの平均)より速ければプラス、遅ければマイナス。
+                    1600mに換算して1秒あたり time_coef 点。馬場状態のぶんは基準タイムを補正してから比べる。
+    ・基準タイムが無い条件では、時計の代わりに着順で補正する。
+
+■ 当日の加減点
+  ルールごとに「当てはまる度合い x」(当てはまれば1、斤量差のように数で表すものはその数)を出し、
+  x × そのルールの点数 を足す。
+  → 合計点は「重み × 入力」の和 Σ wᵢxᵢ になっていて、生体情報工学の形式ニューロンの内部状態 u と同じ形。
+    だから各ルールの点数(重み)は、結果のデータから学習できる(learning.py)。
+
+このファイルはデータベースに触らない(計算だけ)ので、単体でテストできる。
+"""
+import math
+import re
+import unicodedata
+from datetime import date as Date
+
+from parsing import infer_class
+
+JRA_VENUES = {"札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉"}
+
+# ---------------------------------------------------------------------------
+# 初期設定(画面の「加減点ルール設定」で変更できる)
+# (キー, 表示名, 種類, 初期値, 文字の設定, 説明)
+# ---------------------------------------------------------------------------
+DEFAULT_SETTINGS = [
+    # クラスの基礎点(そのクラスを平均的な勝ちタイムで勝ったときの点)
+    ("base_shinba", "新馬", "base", 38, "", ""),
+    ("base_misho", "未勝利", "base", 40, "", ""),
+    ("base_1win", "1勝クラス", "base", 52, "", ""),
+    ("base_2win", "2勝クラス", "base", 62, "", ""),
+    ("base_3win", "3勝クラス", "base", 72, "", ""),
+    ("base_open", "オープン", "base", 80, "", ""),
+    ("base_listed", "リステッド", "base", 84, "", ""),
+    ("base_g3", "GⅢ", "base", 88, "", ""),
+    ("base_g2", "GⅡ", "base", 94, "", ""),
+    ("base_g1", "GⅠ", "base", 100, "", ""),
+
+    # 計算の係数
+    ("time_coef", "時計の補正(1600m換算で1秒あたりの点)", "param", 15, "",
+     "基準タイムより1秒速いと何点プラスか。距離が長いほど1秒の重みは小さくする(1600m÷距離 を掛ける)"),
+    ("time_clip", "時計の補正の上限(±点)", "param", 25, "", "大きく負けたレースで点が下がりすぎないようにする"),
+    ("going_turf_yaya", "芝・稍重のとき基準タイムに足す秒(1000mあたり)", "param", 0.3, "", ""),
+    ("going_turf_omo", "芝・重のとき基準タイムに足す秒(1000mあたり)", "param", 0.6, "", ""),
+    ("going_turf_furyo", "芝・不良のとき基準タイムに足す秒(1000mあたり)", "param", 1.0, "", ""),
+    ("going_dirt_yaya", "ダート・稍重のとき基準タイムに足す秒(1000mあたり)", "param", -0.2, "",
+     "ダートは水分を含むと速くなるのでマイナス"),
+    ("going_dirt_omo", "ダート・重のとき基準タイムに足す秒(1000mあたり)", "param", -0.4, "", ""),
+    ("going_dirt_furyo", "ダート・不良のとき基準タイムに足す秒(1000mあたり)", "param", -0.5, "", ""),
+
+    # 当日の加減点ルール
+    ("jockey_top", "上位騎手が騎乗", "rule", 3, "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良",
+     "騎手の名前はカンマ区切り。出馬表の書き方(例: C.ルメール)に合わせる"),
+    ("jockey_change_top", "乗り替わりで上位騎手に", "rule", 1, "", "前走と騎手が違い、今回が上位騎手"),
+    ("dist_fit", "同じ馬場・距離±200mで3着以内あり", "rule", 3, "", ""),
+    ("dist_change", "前走から距離が400m以上変わる", "rule", -2, "", ""),
+    ("course_fit", "同じ競馬場・同じ馬場で3着以内あり", "rule", 2, "", ""),
+    ("surface_change", "前走と芝・ダートが違う", "rule", -2, "", ""),
+    ("heavy_good", "道悪(重・不良)の日で、道悪の3着以内あり", "rule", 3, "", "レースの馬場状態を「重」か「不良」にしたときだけ効く"),
+    ("heavy_bad", "道悪の日で、道悪を2走以上走って全部6着以下", "rule", -3, "", ""),
+    ("layoff", "休み明け(前走から12週以上)", "rule", -3, "", ""),
+    ("short_rest", "連闘・中1週(前走から9日以内)", "rule", -1, "", ""),
+    ("class_up", "昇級初戦(前走より上のクラス)", "rule", -2, "", ""),
+    ("weight_diff", "斤量が前走より重い(1kgあたり)", "rule", -1, "", "前走より2kg重ければ 2 × この点"),
+    ("solo_front", "逃げ馬が自分だけ(単騎逃げ)", "rule", 4, "", "脚質はランキング画面の脚質を使う"),
+    ("front_crowd", "逃げ馬3頭以上で、自分が逃げ・先行", "rule", -2, "", "ハイペースで前が苦しくなる"),
+    ("closer_benefit", "逃げ馬3頭以上で、自分が差し・追込", "rule", 2, "", ""),
+]
+
+RULE_KEYS = [s[0] for s in DEFAULT_SETTINGS if s[2] == "rule"]
+
+
+def settings_to_dict(rows) -> dict:
+    """RatingSetting の行(または初期設定)を {キー: {"value":..,"text":..,"enabled":..,"label":..}} にする。"""
+    result = {}
+    for key, label, kind, value, text, note in DEFAULT_SETTINGS:
+        result[key] = {"label": label, "kind": kind, "value": float(value), "text": text, "enabled": True, "note": note}
+    for r in rows or []:
+        if r.key in result:
+            result[r.key].update({"value": float(r.value), "text": r.text, "enabled": bool(r.enabled)})
+    return result
+
+
+# ---------------------------------------------------------------------------
+# クラス
+# ---------------------------------------------------------------------------
+CLASS_RANK = {"shinba": 0, "misho": 0, "1win": 1, "2win": 2, "3win": 3,
+              "open": 4, "listed": 4, "g3": 4, "g2": 4, "g1": 4}
+
+
+def class_key(text: str) -> str:
+    """「アルゼンチン GⅡ」「2勝クラス」などから、クラスのキー(g2 / 2win など)を決める。"""
+    # NFKC で「GⅡ」は「GII」になる。III → II → I の順に調べる
+    t = unicodedata.normalize("NFKC", text or "")
+    if re.search(r"GIII|G3", t):
+        return "g3"
+    if re.search(r"GII|G2", t):
+        return "g2"
+    if re.search(r"GI|G1", t):
+        return "g1"
+    if re.search(r"(^|\s)L($|\s)|リステッド", t):
+        return "listed"
+    if "新馬" in t:
+        return "shinba"
+    if "未勝利" in t:
+        return "misho"
+    if "1勝" in t or "500万" in t:
+        return "1win"
+    if "2勝" in t or "1000万" in t:
+        return "2win"
+    if "3勝" in t or "1600万" in t:
+        return "3win"
+    return "open"
+
+
+def class_points(text: str, s: dict) -> float:
+    return s["base_" + class_key(text)]["value"]
+
+
+def is_jump(run: dict) -> bool:
+    text = run.get("class_text", "")
+    return ("障害" in text or "J･G" in text or "J・G" in text or "ジャンプ" in text
+            or str(run.get("final_3f", "")).startswith("1F"))
+
+
+def is_flat_jra(run: dict) -> bool:
+    return run.get("venue") in JRA_VENUES and not is_jump(run)
+
+
+def finish_number(run: dict):
+    f = str(run.get("finish", "")).strip()
+    return int(f) if f.isdigit() else None
+
+
+def _parse_date(text: str):
+    try:
+        y, m, d = (int(x) for x in text.split("-"))
+        return Date(y, m, d)
+    except (ValueError, AttributeError):
+        return None
+
+
+def age_number(sex_age: str):
+    m = re.search(r"(\d+)", sex_age or "")
+    return int(m.group(1)) if m else None
+
+
+def age_category(age: int | None) -> str:
+    if age == 2:
+        return "2歳"
+    if age == 3:
+        return "3歳"
+    return "古馬"
+
+
+# ---------------------------------------------------------------------------
+# 能力値
+# ---------------------------------------------------------------------------
+FINISH_POINTS = [(1, 0), (2, -2), (3, -3), (5, -5), (9, -8)]  # (この着順まで, 点)。それより下は -12
+
+
+def finish_adjust(finish: int) -> float:
+    for limit, pts in FINISH_POINTS:
+        if finish <= limit:
+            return pts
+    return -12
+
+
+def going_adjust_seconds(surface: str, going: str, distance: int, s: dict) -> float:
+    g = (going or "").split("/")[0]
+    kind = "turf" if surface == "芝" else "dirt"
+    key = {"稍重": "yaya", "重": "omo", "不良": "furyo"}.get(g)
+    if not key:
+        return 0.0
+    return s[f"going_{kind}_{key}"]["value"] * distance / 1000
+
+
+def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
+                    race_year: int | None, s: dict) -> dict | None:
+    """過去走1走の「走りの内容点」。使えない走(障害・地方・海外・中止など)は None。"""
+    if not is_flat_jra(run):
+        return None
+    finish = finish_number(run)
+    if finish is None:
+        return None
+
+    base = class_points(run["class_text"], s)
+    ckey = class_key(run["class_text"])
+
+    # そのレースのときの年齢で基準タイムを探す(JRAは1月1日に1歳とる)
+    run_date = _parse_date(run.get("date", ""))
+    age_then = horse_age_now
+    if horse_age_now and race_year and run_date:
+        age_then = horse_age_now - (race_year - run_date.year)
+    std_class = infer_class(run["class_text"]) if ckey not in ("open", "listed", "g3", "g2", "g1") else "OPEN"
+    standard = None
+    if run.get("surface") and run.get("distance"):
+        standard = standard_table.get((run["venue"], run["surface"], run["distance"],
+                                       age_category(age_then), std_class))
+
+    if standard and run.get("time_seconds"):
+        adj = going_adjust_seconds(run["surface"], run.get("going", ""), run["distance"], s)
+        diff = (standard + adj) - run["time_seconds"]   # プラス = 基準より速い
+        pts = s["time_coef"]["value"] * diff * 1600 / run["distance"]
+        clip = s["time_clip"]["value"]
+        pts = max(-clip, min(clip, pts))
+        return {"points": round(base + pts, 1), "base": base, "adjust": round(pts, 1),
+                "how": f"基準比 {diff:+.1f}秒", "run": run}
+
+    adj = finish_adjust(finish)
+    return {"points": round(base + adj, 1), "base": base, "adjust": adj,
+            "how": f"{finish}着(基準タイムなし)", "run": run}
+
+
+def ability(runs: list[dict], standard_table: dict, horse_age_now, race_year, race_condition: str,
+            s: dict, recent: int = 4, best: int = 2) -> dict:
+    """能力値 = 直近 recent 走のうち、良い best 走の「走りの内容点」の平均。"""
+    perfs = []
+    for run in runs:
+        p = run_performance(run, standard_table, horse_age_now, race_year, s)
+        if p:
+            perfs.append(p)
+        if len(perfs) >= recent:
+            break
+    if not perfs:
+        # 新馬など、使える過去走が無い: 今回のクラスの基礎点 - 8 を仮の値にする
+        est = class_points(race_condition, s) - 8
+        return {"value": est, "estimated": True, "perfs": [], "used": []}
+    ranked = sorted(perfs, key=lambda p: p["points"], reverse=True)[:best]
+    value = sum(p["points"] for p in ranked) / len(ranked)
+    used_ids = {id(p) for p in ranked}
+    for p in perfs:
+        p["used"] = id(p) in used_ids
+    return {"value": round(value, 1), "estimated": False, "perfs": perfs}
+
+
+# ---------------------------------------------------------------------------
+# 当日の加減点(ルールごとの「当てはまる度合い」)
+# ---------------------------------------------------------------------------
+def _jockey_list(s: dict) -> set:
+    return {unicodedata.normalize("NFKC", j).replace(" ", "")
+            for j in re.split(r"[,、\n]", s["jockey_top"]["text"]) if j.strip()}
+
+
+def _norm_name(name: str) -> str:
+    return unicodedata.normalize("NFKC", name or "").replace(" ", "").lstrip("▲△☆★◇")
+
+
+def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[str], s: dict) -> dict:
+    """ルールのキー → 当てはまる度合い(0/1 か、斤量差のような数)。"""
+    x = {k: 0.0 for k in RULE_KEYS}
+    flat = [r for r in runs if is_flat_jra(r) and finish_number(r) is not None]
+    last = flat[0] if flat else None
+    race_date = _parse_date(race.get("date", ""))
+    surface = race.get("surface", "")
+    distance = race.get("distance") or 0
+    going = (race.get("going") or "").split("/")[0]
+
+    tops = _jockey_list(s)
+    jockey = _norm_name(entry.get("jockey", ""))
+    if jockey and jockey in tops:
+        x["jockey_top"] = 1.0
+        prev_jockey = _norm_name(runs[0].get("jockey", "")) if runs else ""
+        if prev_jockey and prev_jockey != jockey:
+            x["jockey_change_top"] = 1.0
+
+    def top3(r):
+        f = finish_number(r)
+        return f is not None and f <= 3
+
+    if any(top3(r) and r.get("surface") == surface and r.get("distance")
+           and abs(r["distance"] - distance) <= 200 for r in flat):
+        x["dist_fit"] = 1.0
+    if any(top3(r) and r.get("surface") == surface and r.get("venue") == race.get("venue") for r in flat):
+        x["course_fit"] = 1.0
+
+    if last:
+        if last.get("distance") and distance and abs(last["distance"] - distance) >= 400:
+            x["dist_change"] = 1.0
+        if last.get("surface") and surface and last["surface"] != surface:
+            x["surface_change"] = 1.0
+        if CLASS_RANK[class_key(race.get("condition", ""))] > CLASS_RANK[class_key(last["class_text"])]:
+            x["class_up"] = 1.0
+
+    if going in ("重", "不良"):
+        heavy = [r for r in flat if (r.get("going") or "").split("/")[0] in ("重", "不良")]
+        if any(top3(r) for r in heavy):
+            x["heavy_good"] = 1.0
+        elif len(heavy) >= 2 and all(finish_number(r) >= 6 for r in heavy):
+            x["heavy_bad"] = 1.0
+
+    if runs and race_date:
+        prev_date = _parse_date(runs[0].get("date", ""))
+        if prev_date:
+            days = (race_date - prev_date).days
+            if days >= 84:
+                x["layoff"] = 1.0
+            elif 0 < days <= 9:
+                x["short_rest"] = 1.0
+
+    if runs and entry.get("weight") and runs[0].get("weight"):
+        x["weight_diff"] = max(0.0, float(entry["weight"]) - float(runs[0]["weight"]))
+
+    style = entry.get("running_style", "")
+    n_front = sum(1 for st in field_styles if st == "逃げ")
+    if style == "逃げ" and n_front == 1:
+        x["solo_front"] = 1.0
+    if n_front >= 3:
+        if style in ("逃げ", "先行"):
+            x["front_crowd"] = 1.0
+        elif style in ("差し", "追込"):
+            x["closer_benefit"] = 1.0
+    return x
+
+
+def rate_horse(entry: dict, runs: list[dict], race: dict, field_styles: list[str],
+               standard_table: dict, s: dict, manual: float = 0.0) -> dict:
+    """1頭の合計点と内訳。"""
+    race_date = _parse_date(race.get("date", ""))
+    abil = ability(runs, standard_table, age_number(entry.get("sex_age", "")),
+                   race_date.year if race_date else None, race.get("condition", ""), s)
+    feats = rule_features(entry, runs, race, field_styles, s)
+    items = []
+    rule_sum = 0.0
+    for key in RULE_KEYS:
+        st = s[key]
+        if not st["enabled"] or feats[key] == 0:
+            continue
+        pts = round(feats[key] * st["value"], 1)
+        rule_sum += pts
+        items.append({"key": key, "label": st["label"], "x": feats[key], "points": pts})
+    total = round(abil["value"] + rule_sum + (manual or 0.0), 1)
+    return {"ability": abil, "features": feats, "items": items,
+            "rule_sum": round(rule_sum, 1), "manual": manual or 0.0, "total": total}
+
+
+def model_probability(weights: dict, ability_value: float, feats: dict) -> float:
+    """学習した重みで「3着以内に来る確率」を出す(ロジスティック回帰 = シグモイド(Σwx))。"""
+    u = weights.get("bias", 0.0) + weights.get("ability", 0.0) * (ability_value - 60) / 10
+    for k, v in feats.items():
+        u += weights.get(k, 0.0) * v
+    return 1 / (1 + math.exp(-max(-30, min(30, u))))

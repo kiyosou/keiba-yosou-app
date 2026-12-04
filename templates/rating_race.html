@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}{{ race.venue }}{{ race.race_number }}R レーティング{% endblock %}
+{% block content %}
+<h1>{{ race.date }} {{ race.venue }}{{ race.race_number }}R {{ race.race_name }}</h1>
+<p class="muted-text">{{ condition }} ／ {{ race.surface }}{{ race.distance }}m ／ 馬場: {{ race.track_condition or "未設定" }}</p>
+
+<div class="race-nav">
+    {% for r in same_day %}
+    <a href="/rating/race/{{ r.id }}" class="{% if r.id == race.id %}current{% endif %}">{{ r.race_number }}R</a>
+    {% endfor %}
+</div>
+
+<div class="card going-card">
+    <form action="/rating/race/{{ race.id }}/going" method="post" class="inline-form">
+        <label>当日の馬場状態
+            <select name="going">
+                {% for g in going_choices %}
+                <option value="{{ g }}" {% if g == race.track_condition %}selected{% endif %}>{{ g or "未設定" }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button type="submit">変更</button>
+    </form>
+    <p class="muted-text">「重」「不良」にすると、道悪の得意・不得意の加減点が効きます。</p>
+</div>
+
+<div class="wide-table">
+<table class="rating-table">
+    <thead>
+        <tr>
+            <th>順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>騎手</th>
+            <th>能力値</th><th>当日の加減点</th><th>手動</th><th>合計</th>
+            {% if has_model %}<th>3着内確率<br><span class="th-sub">(学習モデル)</span></th>{% endif %}
+            {% if has_finish %}<th>着順</th>{% endif %}
+        </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+        <tr id="horse-{{ r.horse.id }}" class="{% if r.rank == 1 %}rank-1{% endif %}">
+            <td>{{ r.rank }}</td>
+            <td>{{ r.horse.waku if r.horse.waku else "-" }}</td>
+            <td>{{ r.horse.umaban if r.horse.umaban else "-" }}</td>
+            <td class="wrap-cell">
+                <strong>{{ r.horse.name }}</strong><br>
+                <span class="muted-text">{{ r.entry.sex_age }} {{ r.horse.running_style }}</span>
+            </td>
+            <td>{{ r.entry.jockey or "-" }}<br><span class="muted-text">{{ r.entry.weight if r.entry.weight else "" }}{% if r.entry.weight %}kg{% endif %}</span></td>
+            <td class="num-cell">
+                {{ r.ability.value }}{% if r.ability.estimated %}<span class="est-mark" title="使える過去走が無いので、今回のクラスから仮に決めた値">仮</span>{% endif %}
+            </td>
+            <td class="wrap-cell">
+                {% for it in r["items"] %}
+                <span class="pt-chip {% if it.points > 0 %}pt-plus{% else %}pt-minus{% endif %}">{{ it.label }} {{ "%+g"|format(it.points) }}</span>
+                {% else %}
+                <span class="muted-text">なし</span>
+                {% endfor %}
+            </td>
+            <td class="num-cell">{{ "%+g"|format(r.manual) if r.manual else "" }}</td>
+            <td class="num-cell total-cell">{{ r.total }}</td>
+            {% if has_model %}<td class="num-cell">{{ r.prob }}%</td>{% endif %}
+            {% if has_finish %}<td class="num-cell">{{ r.finish if r.finish else "-" }}</td>{% endif %}
+        </tr>
+        <tr class="detail-row">
+            <td colspan="{{ 9 + (1 if has_model else 0) + (1 if has_finish else 0) }}">
+                <details>
+                    <summary>能力値の内訳・手動の加減点</summary>
+                    {% if not r.has_data %}
+                    <p class="muted-text">この馬は過去走のデータがありません(1日分まとめて取り込みで登録すると計算できます)。</p>
+                    {% elif r.ability.perfs %}
+                    <table class="sub-table">
+                        <thead><tr><th>日付</th><th>場</th><th>レース</th><th>コース</th><th>馬場</th><th>着順</th><th>時計</th><th>基礎点</th><th>補正</th><th>内容点</th></tr></thead>
+                        <tbody>
+                        {% for p in r.ability.perfs %}
+                            <tr class="{% if p.used %}used-run{% endif %}">
+                                <td>{{ p.run.date }}</td><td>{{ p.run.venue }}</td><td>{{ p.run.class_text }}</td>
+                                <td>{{ p.run.surface }}{{ p.run.distance }}</td><td>{{ p.run.going }}</td>
+                                <td>{{ p.run.finish }}/{{ p.run.field_size }}</td><td>{{ p.run.time_str }}</td>
+                                <td>{{ p.base }}</td><td>{{ "%+g"|format(p.adjust) }}<br><span class="muted-text">{{ p.how }}</span></td>
+                                <td><strong>{{ p.points }}</strong>{% if p.used %} ★{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                    <p class="muted-text">★ = 能力値に使った走(直近4走のうち良い2走の平均)</p>
+                    {% else %}
+                    <p class="muted-text">使える過去走(JRAの平地のレース)が無いので、今回のクラスから仮の値にしています。</p>
+                    {% endif %}
+                    <form action="/rating/horse/{{ r.horse.id }}/manual" method="post" class="inline-form">
+                        <label>手動の加減点 <input type="number" step="0.5" name="points" value="{{ r.manual }}" class="small-input"></label>
+                        <label>メモ <input type="text" name="note" value="{{ r.manual_note }}" placeholder="パドック良い など"></label>
+                        <button type="submit">保存</button>
+                    </form>
+                </details>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+<p class="page-nav"><a href="/rating">レーティングのレース一覧へ</a> ／ <a href="/rating/settings">加減点ルール設定</a> ／ <a href="/horses/ranking-page/{{ race.id }}">10点満点のランキング</a></p>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}レーティング{% endblock %}
+{% block content %}
+<h1>レーティング(加点方式)</h1>
+
+<div class="card">
+    <p>合計点 = <strong>能力値</strong>(過去走のクラスと時計から) + <strong>当日の加減点</strong>(騎手・距離・展開など) + <strong>手動の加減点</strong></p>
+    <p class="muted-text">目安: 未勝利の勝ち馬 40点前後、1勝クラス 52、2勝 62、3勝 72、オープン 80、GⅠ 100。
+        点数は<a href="/rating/settings">加減点ルール設定</a>で変えられ、結果がたまったら<a href="/rating/learn">学習</a>で自動調整できます。</p>
+</div>
+
+{% if not groups %}
+<p class="empty-message">レースがまだありません。<a href="/day-import">1日分まとめて取り込み</a>から登録してください。</p>
+{% endif %}
+
+{% for day, items in groups.items() %}
+<h2>{{ day }}</h2>
+<div class="race-chips">
+    {% for item in items %}
+    <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}" href="/rating/race/{{ item.race.id }}">
+        <span class="race-chip-no">{{ item.race.race_number }}R</span>
+        <span>{{ item.race.race_name }}</span>
+        <span class="race-chip-sub">{{ item.race.surface }}{{ item.race.distance }}m</span>
+    </a>
+    {% endfor %}
+</div>
+{% endfor %}
+<p class="muted-text">薄い表示のレースは、過去走のデータが無いレースです(1日分まとめて取り込みで登録したレースだけ、能力値が計算できます)。</p>
+{% endblock %}

@@ -1,0 +1,352 @@
+import json
+from datetime import datetime
+
+from fastapi import APIRouter, Request, Form
+from fastapi.responses import RedirectResponse, HTMLResponse
+from sqlmodel import Session, select
+
+from database import engine
+from models import Race, Horse, StandardTime, ActualResult, RaceResult
+from rating_models import RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun
+from templates import templates
+import rating as R
+import learning as L
+
+router = APIRouter()
+
+GOING_CHOICES = ["", "良", "稍重", "重", "不良"]
+SUGGEST_LIMIT = 10   # おすすめの点数の上限(±点)
+
+
+# ---------------------------------------------------------------------------
+# 共通
+# ---------------------------------------------------------------------------
+def ensure_settings(session) -> dict:
+    """設定が無ければ初期値で作り、{キー: 設定} を返す。"""
+    rows = {r.key: r for r in session.exec(select(RatingSetting)).all()}
+    added = False
+    for i, (key, label, kind, value, text, note) in enumerate(R.DEFAULT_SETTINGS):
+        if key not in rows:
+            session.add(RatingSetting(key=key, label=label, kind=kind, value=float(value),
+                                      text=text, enabled=True, sort=i, note=note))
+            added = True
+    if added:
+        session.commit()
+        rows = {r.key: r for r in session.exec(select(RatingSetting)).all()}
+    return R.settings_to_dict(rows.values())
+
+
+def load_standard_table(session) -> dict:
+    table = {}
+    for st in session.exec(select(StandardTime)).all():
+        if st.winner_time_seconds:
+            table.setdefault((st.venue, st.surface, st.distance, st.age, st.race_class), st.winner_time_seconds)
+    return table
+
+
+def run_to_dict(r: PastRun) -> dict:
+    return {"date": r.date, "venue": r.venue, "class_text": r.class_text, "finish": r.finish,
+            "field_size": r.field_size, "surface": r.surface, "distance": r.distance, "going": r.going,
+            "time_str": r.time_str, "time_seconds": r.time_seconds, "corners": r.corners,
+            "final_3f": r.final_3f, "jockey": r.jockey, "weight": r.weight}
+
+
+def latest_learn(session):
+    return session.exec(select(LearnRun).order_by(LearnRun.id.desc())).first()
+
+
+def rate_race(session, race: Race, s: dict, standard_table: dict) -> list[dict]:
+    """レースの全馬の合計点と内訳を、合計点の高い順に返す。"""
+    info = session.get(RaceInfo, race.id)
+    race_d = {"date": race.date, "venue": race.venue, "surface": race.surface, "distance": race.distance,
+              "going": race.track_condition, "condition": (info.condition if info and info.condition else race.race_name)}
+    horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
+    ids = [h.id for h in horses]
+    entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(ids))).all()} if ids else {}
+    runs_by_horse: dict[int, list] = {}
+    if ids:
+        for r in session.exec(select(PastRun).where(PastRun.horse_id.in_(ids)).order_by(PastRun.run_index)).all():
+            runs_by_horse.setdefault(r.horse_id, []).append(run_to_dict(r))
+    manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(ids))).all()} if ids else {}
+    styles = [h.running_style for h in horses]
+
+    rows = []
+    for h in horses:
+        e = entries.get(h.id)
+        entry = {"sex_age": e.sex_age if e else "", "weight": e.weight if e else None,
+                 "jockey": e.jockey if e else "", "running_style": h.running_style}
+        m = manuals.get(h.id)
+        result = R.rate_horse(entry, runs_by_horse.get(h.id, []), race_d, styles, standard_table, s,
+                              manual=m.points if m else 0.0)
+        result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "",
+                       "has_data": e is not None})
+        rows.append(result)
+    rows.sort(key=lambda r: r["total"], reverse=True)
+    for i, r in enumerate(rows, start=1):
+        r["rank"] = i
+    return rows
+
+
+def finishes_for_race(session, race: Race) -> dict:
+    """馬名 → 着順。結果(ActualResult)が無ければ、結果入力の1〜3着だけ使う。"""
+    result = {a.horse_name: a.finish_position
+              for a in session.exec(select(ActualResult).where(ActualResult.race_id == race.id)).all()}
+    if result:
+        return result
+    rr = session.exec(select(RaceResult).where(RaceResult.race_id == race.id)).first()
+    if rr:
+        return {rr.first_place: 1, rr.second_place: 2, rr.third_place: 3}
+    return {}
+
+
+# ---------------------------------------------------------------------------
+# レース一覧
+# ---------------------------------------------------------------------------
+@router.get("/rating")
+def rating_list(request: Request):
+    with Session(engine) as session:
+        races = session.exec(select(Race).order_by(Race.date.desc(), Race.venue, Race.race_number)).all()
+        with_data = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
+        horse_race = {h.id: h.race_id for h in session.exec(select(Horse)).all()}
+        races_with_data = {horse_race.get(hid) for hid in with_data}
+        groups: dict[str, list] = {}
+        for r in races:
+            groups.setdefault(f"{r.date} {r.venue}", []).append({"race": r, "has_data": r.id in races_with_data})
+    return templates.TemplateResponse("rating_list.html", {"request": request, "groups": groups})
+
+
+# ---------------------------------------------------------------------------
+# レースごとのレーティング
+# ---------------------------------------------------------------------------
+@router.get("/rating/race/{race_id}")
+def rating_race(request: Request, race_id: int):
+    with Session(engine) as session:
+        race = session.get(Race, race_id)
+        if not race:
+            return HTMLResponse("レースが見つかりません", status_code=404)
+        s = ensure_settings(session)
+        rows = rate_race(session, race, s, load_standard_table(session))
+        info = session.get(RaceInfo, race.id)
+        learn = latest_learn(session)
+        weights = json.loads(learn.weights_json) if learn and learn.weights_json else None
+        if weights:
+            for r in rows:
+                r["prob"] = round(R.model_probability(weights, r["ability"]["value"], r["features"]) * 100)
+        finishes = finishes_for_race(session, race)
+        for r in rows:
+            r["finish"] = finishes.get(r["horse"].name)
+        # 前後のレースへのリンク
+        same_day = session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
+                                .order_by(Race.race_number)).all()
+    return templates.TemplateResponse("rating_race.html", {
+        "request": request, "race": race, "condition": info.condition if info else "",
+        "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
+        "same_day": same_day, "has_finish": bool(finishes),
+    })
+
+
+@router.post("/rating/race/{race_id}/going")
+def rating_set_going(race_id: int, going: str = Form("")):
+    with Session(engine) as session:
+        race = session.get(Race, race_id)
+        if race:
+            race.track_condition = going if going in GOING_CHOICES else ""
+            session.add(race)
+            session.commit()
+    return RedirectResponse(f"/rating/race/{race_id}", status_code=303)
+
+
+@router.post("/rating/horse/{horse_id}/manual")
+def rating_set_manual(horse_id: int, points: str = Form("0"), note: str = Form("")):
+    try:
+        value = float(points or 0)
+    except ValueError:
+        value = 0.0
+    with Session(engine) as session:
+        horse = session.get(Horse, horse_id)
+        if not horse:
+            return HTMLResponse("馬が見つかりません", status_code=404)
+        m = session.get(RatingManual, horse_id) or RatingManual(horse_id=horse_id)
+        m.points = value
+        m.note = note.strip()
+        session.add(m)
+        session.commit()
+        race_id = horse.race_id
+    return RedirectResponse(f"/rating/race/{race_id}#horse-{horse_id}", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# 加減点ルールの設定
+# ---------------------------------------------------------------------------
+@router.get("/rating/settings")
+def rating_settings(request: Request, saved: int = 0):
+    with Session(engine) as session:
+        s = ensure_settings(session)
+    groups = {"base": [], "param": [], "rule": []}
+    for key, label, kind, value, text, note in R.DEFAULT_SETTINGS:
+        item = dict(s[key])
+        item["key"] = key
+        item["default"] = value
+        groups[kind].append(item)
+    return templates.TemplateResponse("rating_settings.html", {"request": request, "groups": groups, "saved": saved})
+
+
+@router.post("/rating/settings")
+async def rating_settings_save(request: Request):
+    form = await request.form()
+    with Session(engine) as session:
+        ensure_settings(session)
+        for row in session.exec(select(RatingSetting)).all():
+            raw = form.get(f"value_{row.key}")
+            if raw is not None:
+                try:
+                    row.value = float(raw)
+                except ValueError:
+                    pass
+            if row.kind == "rule":
+                row.enabled = form.get(f"enabled_{row.key}") == "1"
+            text = form.get(f"text_{row.key}")
+            if text is not None:
+                row.text = text.strip()
+            session.add(row)
+        session.commit()
+    return RedirectResponse("/rating/settings?saved=1", status_code=303)
+
+
+@router.post("/rating/settings/reset")
+def rating_settings_reset():
+    with Session(engine) as session:
+        for row in session.exec(select(RatingSetting)).all():
+            session.delete(row)
+        session.commit()
+        ensure_settings(session)
+    return RedirectResponse("/rating/settings?saved=1", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# 学習
+# ---------------------------------------------------------------------------
+def build_dataset(session, s: dict) -> list[dict]:
+    """結果のあるレースごとに、各馬の入力 x と教師信号 t を作る。"""
+    standard_table = load_standard_table(session)
+    data = []
+    entry_ids = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
+    for race in session.exec(select(Race).order_by(Race.date, Race.race_number)).all():
+        finishes = finishes_for_race(session, race)
+        if not finishes:
+            continue
+        rows = [r for r in rate_race(session, race, s, standard_table) if r["horse"].id in entry_ids]
+        if len(rows) < 4:
+            continue
+        samples = []
+        for r in rows:
+            f = finishes.get(r["horse"].name)
+            t = 1 if f is not None and f <= 3 else 0
+            x = [1.0, (r["ability"]["value"] - 60) / 10] + [r["features"][k] for k in R.RULE_KEYS]
+            samples.append({"x": x, "t": t, "total": r["total"]})
+        if sum(sm["t"] for sm in samples) == 0:
+            continue
+        data.append({"race": race, "samples": samples})
+    return data
+
+
+@router.get("/rating/learn")
+def rating_learn_page(request: Request, error: str = ""):
+    with Session(engine) as session:
+        s = ensure_settings(session)
+        data = build_dataset(session, s)
+        learn = latest_learn(session)
+        view = None
+        if learn:
+            view = {
+                "run": learn,
+                "weights": json.loads(learn.weights_json),
+                "suggested": json.loads(learn.suggested_json),
+                "metrics": json.loads(learn.metrics_json),
+                "params": json.loads(learn.params_json or "{}"),
+            }
+    rules = [{"key": k, "label": s[k]["label"], "current": s[k]["value"]} for k in R.RULE_KEYS]
+    return templates.TemplateResponse("rating_learn.html", {
+        "request": request, "n_races": len(data), "n_samples": sum(len(d["samples"]) for d in data),
+        "view": view, "rules": rules, "error": error,
+    })
+
+
+@router.post("/rating/learn")
+def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs: str = Form("400"),
+                     test_ratio: str = Form("0.3")):
+    try:
+        lam_v, alpha_v = float(lam), float(alpha)
+        epochs_v = max(10, min(3000, int(epochs)))
+        ratio = min(0.5, max(0.1, float(test_ratio)))
+    except ValueError:
+        return RedirectResponse("/rating/learn?error=数字で入力してください", status_code=303)
+
+    with Session(engine) as session:
+        s = ensure_settings(session)
+        data = build_dataset(session, s)
+        if len(data) < 5:
+            return RedirectResponse(
+                f"/rating/learn?error=結果のあるレースが{len(data)}レースしかありません(5レース以上必要。おすすめは100レース以上)",
+                status_code=303)
+
+        # 日付の古いレースで学習し、新しいレースでテストする
+        n_test = max(1, round(len(data) * ratio))
+        train, test = data[:-n_test], data[-n_test:]
+        X = [sm["x"] for d in train for sm in d["samples"]]
+        T = [sm["t"] for d in train for sm in d["samples"]]
+        result = L.train_logistic(X, T, lam=lam_v, alpha=alpha_v, epochs=epochs_v)
+        w = result["w"]
+
+        keys = ["bias", "ability"] + R.RULE_KEYS
+        weights = {k: round(v, 4) for k, v in zip(keys, w)}
+
+        # 重みを「能力値何点ぶんか」に直す: 能力値10点あたりの重みが w_ability なので、点 = wᵢ ÷ w_ability × 10
+        suggested = {}
+        if w[1] > 1e-6:
+            for k, wi in zip(R.RULE_KEYS, w[2:]):
+                pts = round(wi / w[1] * 10 * 2) / 2            # 0.5点刻み
+                suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))  # データが少ないと極端な値になるので上限を設ける
+
+        # テスト: 学習した確率 と 今の点数の合計点 を、同じ混同行列で比べる
+        model_races = [[(L.predict(w, sm["x"]), sm["t"]) for sm in d["samples"]] for d in test]
+        current_races = [[(sm["total"], sm["t"]) for sm in d["samples"]] for d in test]
+        train_races = [[(L.predict(w, sm["x"]), sm["t"]) for sm in d["samples"]] for d in train]
+        metrics = {
+            "model_test": L.confusion_top3(model_races),
+            "current_test": L.confusion_top3(current_races),
+            "model_train": L.confusion_top3(train_races),
+            "loss_history": result["history"],
+            "final_loss": round(result["loss"], 4),
+            "test_period": f"{test[0]['race'].date} 〜 {test[-1]['race'].date}",
+            "train_period": f"{train[0]['race'].date} 〜 {train[-1]['race'].date}" if train else "",
+        }
+        run = LearnRun(
+            created_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
+            n_races=len(data), n_train_races=len(train), n_test_races=len(test),
+            n_samples=len(X),
+            weights_json=json.dumps(weights, ensure_ascii=False),
+            suggested_json=json.dumps(suggested, ensure_ascii=False),
+            metrics_json=json.dumps(metrics, ensure_ascii=False),
+            params_json=json.dumps({"lam": lam_v, "alpha": alpha_v, "epochs": epochs_v, "test_ratio": ratio}),
+        )
+        session.add(run)
+        session.commit()
+    return RedirectResponse("/rating/learn", status_code=303)
+
+
+@router.post("/rating/learn/apply/{run_id}")
+def rating_learn_apply(run_id: int):
+    with Session(engine) as session:
+        run = session.get(LearnRun, run_id)
+        if not run:
+            return RedirectResponse("/rating/learn?error=学習の記録が見つかりません", status_code=303)
+        suggested = json.loads(run.suggested_json or "{}")
+        ensure_settings(session)
+        for key, pts in suggested.items():
+            row = session.get(RatingSetting, key)
+            if row:
+                row.value = float(pts)
+                session.add(row)
+        session.commit()
+    return RedirectResponse("/rating/settings?saved=1", status_code=303)

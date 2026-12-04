@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}加減点ルール設定{% endblock %}
+{% block content %}
+<h1>加減点ルール設定</h1>
+{% if saved %}<p class="saved-message">保存しました。</p>{% endif %}
+
+<form action="/rating/settings" method="post">
+<div class="card">
+    <h2>クラスの基礎点</h2>
+    <p class="muted-text">そのクラスを「平均的な勝ちタイム」で勝ったときの能力値です。基準タイムより速ければプラス、遅ければマイナスされます。</p>
+    <div class="settings-grid">
+        {% for it in groups.base %}
+        <label>{{ it.label }}
+            <input type="number" step="0.5" name="value_{{ it.key }}" value="{{ it.value }}">
+        </label>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="card">
+    <h2>当日の加減点</h2>
+    <p class="muted-text">チェックを外すと、そのルールは使いません。マイナスの点は減点です。</p>
+    <div class="wide-table">
+    <table>
+        <thead><tr><th>使う</th><th>ルール</th><th>点数</th><th>初期値</th></tr></thead>
+        <tbody>
+        {% for it in groups.rule %}
+        <tr>
+            <td><input type="checkbox" name="enabled_{{ it.key }}" value="1" {% if it.enabled %}checked{% endif %} class="check-input"></td>
+            <td class="wrap-cell">{{ it.label }}{% if it.note %}<br><span class="muted-text">{{ it.note }}</span>{% endif %}
+                {% if it.key == "jockey_top" %}
+                <textarea name="text_{{ it.key }}" rows="3" class="settings-textarea">{{ it.text }}</textarea>
+                {% endif %}
+            </td>
+            <td><input type="number" step="0.5" name="value_{{ it.key }}" value="{{ it.value }}" class="small-input"></td>
+            <td class="muted-text">{{ "%+g"|format(it.default) }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+<div class="card">
+    <h2>計算の係数</h2>
+    <div class="settings-grid wide">
+        {% for it in groups.param %}
+        <label>{{ it.label }}
+            <input type="number" step="0.05" name="value_{{ it.key }}" value="{{ it.value }}">
+            {% if it.note %}<span class="muted-text">{{ it.note }}</span>{% endif %}
+        </label>
+        {% endfor %}
+    </div>
+</div>
+
+<button type="submit">保存する</button>
+</form>
+
+<form action="/rating/settings/reset" method="post" onsubmit="return confirm('すべて初期値に戻しますか？');" class="reset-form">
+    <button type="submit" class="secondary-button">すべて初期値に戻す</button>
+</form>
+{% endblock %}

@@ -2,6 +2,8 @@
 <html lang="ja" id="html-root">
 <head>
     <meta charset="UTF-8">
+    <!-- スマホでも画面の幅に合わせて表示する(これが無いとスマホではPC画面を縮小した表示になる) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}競馬予想アプリ{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
@@ -9,42 +11,53 @@
 </head>
 <body>
 <div class="app-layout">
-    <aside class="sidebar">
-        <h2>競馬予想アプリ</h2>
-        <nav class="nav-groups">
-            <a href="/" class="nav-top">ホーム</a>
-            <a href="/search" class="nav-top">検索</a>
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-head">
+            <h2>競馬予想アプリ</h2>
+            <!-- スマホのときだけ表示されるメニューボタン -->
+            <button type="button" class="menu-toggle" id="menu-toggle"
+                    aria-controls="sidebar-nav" aria-expanded="false">☰ メニュー</button>
+        </div>
+        <div class="sidebar-body" id="sidebar-nav">
+            <nav class="nav-groups">
+                <a href="/" class="nav-top">ホーム</a>
+                <a href="/search" class="nav-top">検索</a>
 
-            <div class="nav-group">
-                <span class="nav-group-label">登録系 ▸</span>
-                <div class="nav-submenu">
-                    <a href="/races/add">レース登録</a>
-                    <a href="/horses/new">馬データ登録</a>
-                    <a href="/results/input">結果入力</a>
+                <div class="nav-group">
+                    <button type="button" class="nav-group-label">登録系 ▸</button>
+                    <div class="nav-submenu">
+                        <a href="/day-import">1日分まとめて取り込み</a>
+                        <a href="/races/add">レース登録</a>
+                        <a href="/horses/new">馬データ登録</a>
+                        <a href="/results/input">結果入力</a>
+                    </div>
                 </div>
-            </div>
 
-            <div class="nav-group">
-                <span class="nav-group-label">一覧系 ▸</span>
-                <div class="nav-submenu">
-                    <a href="/races">レース一覧・ランキング</a>
-                    <a href="/horses">馬一覧</a>
-                    <a href="/results/list">結果一覧</a>
-                    <a href="/results/stats">的中率</a>
-                    <a href="/standard-times">基準タイム一覧</a>
-                    <a href="/favorites">お気に入り馬</a>
-                    <a href="/analysis">レース分析</a>
+                <div class="nav-group">
+                    <button type="button" class="nav-group-label">一覧系 ▸</button>
+                    <div class="nav-submenu">
+                        <a href="/races">レース一覧・ランキング</a>
+                        <a href="/rating">レーティング(加点方式)</a>
+                        <a href="/horses">馬一覧</a>
+                        <a href="/results/list">結果一覧</a>
+                        <a href="/results/stats">的中率</a>
+                        <a href="/standard-times">基準タイム一覧</a>
+                        <a href="/favorites">お気に入り馬</a>
+                        <a href="/analysis">レース分析</a>
+                    </div>
                 </div>
-            </div>
 
-            <div class="nav-group">
-                <span class="nav-group-label">その他 ▸</span>
-                <div class="nav-submenu">
-                    <a href="/standard-times/import">基準タイム取り込み</a>
+                <div class="nav-group">
+                    <button type="button" class="nav-group-label">その他 ▸</button>
+                    <div class="nav-submenu">
+                        <a href="/standard-times/import">基準タイム取り込み</a>
+                        <a href="/rating/settings">加減点ルール設定</a>
+                        <a href="/rating/learn">加減点の学習</a>
+                    </div>
                 </div>
-            </div>
-        </nav>
-        <button class="theme-toggle" onclick="toggleTheme()">🌙 ダークモード切替</button>
+            </nav>
+            <button type="button" class="theme-toggle" onclick="toggleTheme()">🌙 ダークモード切替</button>
+        </div>
     </aside>
     <div class="main-content">
         {% block content %}{% endblock %}
@@ -66,6 +79,31 @@
             localStorage.setItem('theme', 'dark');
         }
     }
+
+    // スマホ: 「メニュー」ボタンでサイドバーの中身を開け閉めする
+    const sidebar = document.getElementById('sidebar');
+    const menuToggle = document.getElementById('menu-toggle');
+    menuToggle.addEventListener('click', function () {
+        const open = sidebar.classList.toggle('menu-open');
+        menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        menuToggle.textContent = open ? '✕ 閉じる' : '☰ メニュー';
+    });
+
+    // 登録系・一覧系・その他: PCはカーソルを当てると開く。タップ(クリック)でも開け閉めできる
+    document.querySelectorAll('.nav-group-label').forEach(function (label) {
+        label.addEventListener('click', function () {
+            const group = label.parentElement;
+            const willOpen = !group.classList.contains('open');
+            document.querySelectorAll('.nav-group.open').forEach(function (g) { g.classList.remove('open'); });
+            if (willOpen) group.classList.add('open');
+        });
+    });
+    // メニューの外を押したら、開いているグループを閉じる
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('.nav-group')) {
+            document.querySelectorAll('.nav-group.open').forEach(function (g) { g.classList.remove('open'); });
+        }
+    });
 </script>
 </body>
 </html>
