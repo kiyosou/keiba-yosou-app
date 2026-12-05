@@ -11,17 +11,34 @@
 </div>
 
 <div class="card going-card">
-    <form action="/rating/race/{{ race.id }}/going" method="post" class="inline-form">
-        <label>当日の馬場状態
-            <select name="going">
+    <form action="/rating/day-going" method="post" class="inline-form">
+        <input type="hidden" name="date" value="{{ race.date }}">
+        <input type="hidden" name="venue" value="{{ race.venue }}">
+        <input type="hidden" name="back" value="/rating/race/{{ race.id }}">
+        <label>芝の馬場
+            <select name="going_turf">
                 {% for g in going_choices %}
-                <option value="{{ g }}" {% if g == race.track_condition %}selected{% endif %}>{{ g or "未設定" }}</option>
+                <option value="{{ g }}" {% if g == goings["芝"] %}selected{% endif %}>{{ g or "未設定" }}</option>
                 {% endfor %}
+            </select>
+        </label>
+        <label>ダートの馬場
+            <select name="going_dirt">
+                {% for g in going_choices %}
+                <option value="{{ g }}" {% if g == goings["ダート"] %}selected{% endif %}>{{ g or "未設定" }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>変える範囲
+            <select name="from_race">
+                <option value="">この日の全レース</option>
+                <option value="{{ race.race_number }}">{{ race.race_number }}R以降だけ</option>
             </select>
         </label>
         <button type="submit">変更</button>
     </form>
-    <p class="muted-text">「重」「不良」にすると、道悪の得意・不得意の加減点が効きます。</p>
+    <p class="muted-text">{{ race.date }} {{ race.venue }}の芝・ダートそれぞれに入ります。このレースは{{ "ダート" if race.surface.startswith("ダ") else "芝" }}なので「{{ race.track_condition or "未設定" }}」で計算しています。
+        「重」「不良」にすると、道悪の得意・不得意の加減点が効きます。</p>
 </div>
 
 <div class="wide-table">

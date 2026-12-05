@@ -13,14 +13,30 @@
 <p class="empty-message">レースがまだありません。<a href="/day-import">1日分まとめて取り込み</a>から登録してください。</p>
 {% endif %}
 
-{% for day, items in groups.items() %}
+{% for day, g in groups.items() %}
 <h2>{{ day }}</h2>
+<form action="/rating/day-going" method="post" class="inline-form day-going-form">
+    <input type="hidden" name="date" value="{{ g.date }}">
+    <input type="hidden" name="venue" value="{{ g.venue }}">
+    <input type="hidden" name="back" value="/rating">
+    <label>芝
+        <select name="going_turf">
+            {% for c in going_choices %}<option value="{{ c }}" {% if c == g.goings["芝"] %}selected{% endif %}>{{ c or "未設定" }}</option>{% endfor %}
+        </select>
+    </label>
+    <label>ダート
+        <select name="going_dirt">
+            {% for c in going_choices %}<option value="{{ c }}" {% if c == g.goings["ダート"] %}selected{% endif %}>{{ c or "未設定" }}</option>{% endfor %}
+        </select>
+    </label>
+    <button type="submit">馬場を設定</button>
+</form>
 <div class="race-chips">
-    {% for item in items %}
+    {% for item in g["items"] %}
     <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}" href="/rating/race/{{ item.race.id }}">
         <span class="race-chip-no">{{ item.race.race_number }}R</span>
         <span>{{ item.race.race_name }}</span>
-        <span class="race-chip-sub">{{ item.race.surface }}{{ item.race.distance }}m</span>
+        <span class="race-chip-sub">{{ item.race.surface }}{{ item.race.distance }}m{% if item.race.track_condition %} ・{{ item.race.track_condition }}{% endif %}</span>
     </a>
     {% endfor %}
 </div>

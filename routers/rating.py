@@ -109,10 +109,14 @@ def rating_list(request: Request):
         with_data = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
         horse_race = {h.id: h.race_id for h in session.exec(select(Horse)).all()}
         races_with_data = {horse_race.get(hid) for hid in with_data}
-        groups: dict[str, list] = {}
+        groups: dict[str, dict] = {}
         for r in races:
-            groups.setdefault(f"{r.date} {r.venue}", []).append({"race": r, "has_data": r.id in races_with_data})
-    return templates.TemplateResponse("rating_list.html", {"request": request, "groups": groups})
+            g = groups.setdefault(f"{r.date} {r.venue}", {"date": r.date, "venue": r.venue, "items": []})
+            g["items"].append({"race": r, "has_data": r.id in races_with_data})
+        for g in groups.values():
+            g["goings"] = day_goings(session, g["date"], g["venue"])
+    return templates.TemplateResponse("rating_list.html", {
+        "request": request, "groups": groups, "going_choices": GOING_CHOICES})
 
 
 # ---------------------------------------------------------------------------
@@ -138,22 +142,58 @@ def rating_race(request: Request, race_id: int):
         # 前後のレースへのリンク
         same_day = session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
                                 .order_by(Race.race_number)).all()
+        goings = day_goings(session, race.date, race.venue, upto_race_number=race.race_number)
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "",
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
-        "same_day": same_day, "has_finish": bool(finishes),
+        "same_day": same_day, "has_finish": bool(finishes), "goings": goings,
     })
 
 
-@router.post("/rating/race/{race_id}/going")
-def rating_set_going(race_id: int, going: str = Form("")):
+def surface_group(surface: str) -> str:
+    """馬場状態は「芝」と「ダート」の2つに分けて持つ(障害は芝のレースとして扱う)。"""
+    return "ダート" if (surface or "").startswith("ダ") else "芝"
+
+
+def day_goings(session, date: str, venue: str, upto_race_number: int | None = None) -> dict:
+    """その日・その競馬場の、芝とダートの今の馬場状態。
+    upto_race_number を渡すと、そのレースまでで最後に入力された値を返す(途中で馬場が変わった日用)。
+    そのレースまでに入力が無ければ、その日に入力された最初の値を返す。"""
+    races = session.exec(select(Race).where(Race.date == date, Race.venue == venue)
+                         .order_by(Race.race_number)).all()
+    result = {"芝": "", "ダート": ""}
+    first = {"芝": "", "ダート": ""}
+    for r in races:
+        g = surface_group(r.surface)
+        if r.track_condition:
+            if not first[g]:
+                first[g] = r.track_condition
+            if upto_race_number is None or r.race_number <= upto_race_number:
+                result[g] = r.track_condition
+    for g in result:
+        if not result[g]:
+            result[g] = first[g]
+    return result
+
+
+@router.post("/rating/day-going")
+def rating_set_day_going(date: str = Form(...), venue: str = Form(...),
+                         going_turf: str = Form(""), going_dirt: str = Form(""),
+                         from_race: str = Form(""), back: str = Form("/rating")):
+    """芝とダートの馬場状態を、その日のレースにまとめて入れる。
+    from_race にレース番号が入っていれば、そのレース以降だけ変える(途中から雨が降ったときなど)。"""
+    start = int(from_race) if from_race.isdigit() else 0
+    new = {"芝": going_turf if going_turf in GOING_CHOICES else "",
+           "ダート": going_dirt if going_dirt in GOING_CHOICES else ""}
     with Session(engine) as session:
-        race = session.get(Race, race_id)
-        if race:
-            race.track_condition = going if going in GOING_CHOICES else ""
-            session.add(race)
-            session.commit()
-    return RedirectResponse(f"/rating/race/{race_id}", status_code=303)
+        for r in session.exec(select(Race).where(Race.date == date, Race.venue == venue)).all():
+            if r.race_number >= start:
+                r.track_condition = new[surface_group(r.surface)]
+                session.add(r)
+        session.commit()
+    if not back.startswith("/rating"):
+        back = "/rating"
+    return RedirectResponse(back, status_code=303)
 
 
 @router.post("/rating/horse/{horse_id}/manual")

@@ -20,7 +20,7 @@ JOBS: dict[str, dict] = {}
 
 
 def _render(request: Request, **context):
-    base = {"request": request, "raw_text": "", "error": "", "errors": [], "results": None}
+    base = {"request": request, "raw_text": "", "error": "", "errors": [], "groups": None}
     base.update(context)
     return templates.TemplateResponse("day_import.html", base)
 
@@ -51,121 +51,29 @@ def _score_past_races(standard_table: dict, past_races: list[dict], age_category
     return {"available": True, "score": score, "sample_count": len(diffs)}
 
 
-def _run_import(job_id: str, day: dict, overwrite: bool):
+def split_days(text: str) -> list[str]:
+    """1つのテキストに「D|…」の行が2つ以上あれば、そこで分ける(複数の競馬場をつなげて貼ったとき用)。"""
+    chunks, current = [], []
+    for line in text.splitlines():
+        if line.strip().startswith("D|") and any(l.strip().startswith("D|") for l in current):
+            chunks.append("\n".join(current))
+            current = []
+        current.append(line)
+    if current:
+        chunks.append("\n".join(current))
+    return chunks
+
+
+def _run_import(job_id: str, days: list[dict], overwrite: bool):
     job = JOBS[job_id]
     try:
         job["message"] = "基準タイムを読み込んでいます"
         with Session(engine) as session:
             standard_table = _load_standard_times(session)
-
-            for r in day["races"]:
-                if r["number"] is None or r["distance"] is None:
-                    job["done_horses"] += len(r["horses"])
-                    continue
-                label = f"{r['number']}R {r['name']}"
-                job["message"] = f"{label} を登録しています"
-
-                existing = session.exec(
-                    select(Race).where(
-                        Race.date == day["date"],
-                        Race.venue == day["venue"],
-                        Race.race_number == r["number"],
-                    )
-                ).first()
-
-                if existing and not overwrite:
-                    job["results"].append({"race_id": existing.id, "label": label,
-                                           "status": "登録済みのため飛ばしました", "horses": []})
-                    job["done_horses"] += len(r["horses"])
-                    job["done_races"] += 1
-                    continue
-
-                if existing:
-                    race = existing
-                    for old in session.exec(select(Horse).where(Horse.race_id == race.id)).all():
-                        # レーティング用に保存していた当日情報・過去走・手動の加減点も消す
-                        for pr in session.exec(select(PastRun).where(PastRun.horse_id == old.id)).all():
-                            session.delete(pr)
-                        for model in (HorseEntry, RatingManual):
-                            extra = session.get(model, old.id)
-                            if extra:
-                                session.delete(extra)
-                        session.delete(old)
-                    race.race_name = r["name"]
-                    race.surface = r["surface"]
-                    race.distance = r["distance"]
-                    status = "上書きしました"
-                else:
-                    race = Race(
-                        race_name=r["name"],
-                        date=day["date"],
-                        venue=day["venue"],
-                        race_number=r["number"],
-                        surface=r["surface"],
-                        course_type="",
-                        distance=r["distance"],
-                        weather="",
-                        track_condition="",
-                    )
-                    status = "新しく登録しました"
-                session.add(race)
-                session.commit()
-                session.refresh(race)
-
-                info = session.get(RaceInfo, race.id) or RaceInfo(race_id=race.id)
-                info.condition = r["condition"]
-                session.add(info)
-
-                horse_rows = []
-                for h in r["horses"]:
-                    age_category = age_category_from_sex_age(h["sex_age"])
-                    usable = scorable_past_races(h["past_races"])
-                    score_info = _score_past_races(standard_table, usable, age_category)
-                    running_style = guess_running_style(h["past_races"])
-
-                    memo_parts = [p for p in (h["sex_age"], h["jockey"],
-                                              f"{h['weight']}kg" if h["weight"] else "") if p]
-                    horse = Horse(
-                        race_id=race.id,
-                        name=h["name"],
-                        waku=h["waku"],
-                        umaban=h["umaban"],
-                        running_style=running_style,
-                        memo_tag=" ".join(memo_parts),
-                        past_performance_score=score_info["score"],
-                        course_aptitude_score=5.0,
-                        pace_score=5.0,
-                    )
-                    session.add(horse)
-                    session.flush()   # horse.id を確定させる
-
-                    # レーティング用: 当日の情報と過去走を保存する
-                    session.add(HorseEntry(horse_id=horse.id, sex_age=h["sex_age"],
-                                           weight=h.get("weight_value"), jockey=h["jockey"]))
-                    for idx, pr in enumerate(h["past_races"]):
-                        session.add(PastRun(
-                            horse_id=horse.id, run_index=idx, date=pr["date"], venue=pr["venue"],
-                            class_text=pr["race_class_text"], finish=pr["finish"],
-                            field_size=pr["field_size"], surface=pr["surface"] or "",
-                            distance=pr["distance"], going=pr["going"], time_str=pr["time"],
-                            time_seconds=pr["time_seconds"], corners=pr["corners"],
-                            final_3f=pr["final_3f"], jockey=pr.get("jockey", ""), weight=pr.get("weight"),
-                        ))
-                    horse_rows.append({
-                        "umaban": h["umaban"],
-                        "name": h["name"],
-                        "running_style": running_style,
-                        "score": score_info["score"],
-                        "sample_count": score_info["sample_count"],
-                        "past_count": len(h["past_races"]),
-                    })
-                    job["done_horses"] += 1
-
-                job["message"] = f"{label} を保存しています"
-                session.commit()
-                job["done_races"] += 1
-                job["results"].append({"race_id": race.id, "label": label,
-                                       "status": status, "horses": horse_rows})
+            for day in days:
+                group = {"day_label": f"{day['date']} {day['venue']}", "results": []}
+                job["groups"].append(group)
+                _import_day(session, job, group, day, overwrite, standard_table)
 
         job["message"] = "完了しました"
         job["state"] = "done"
@@ -174,6 +82,126 @@ def _run_import(job_id: str, day: dict, overwrite: bool):
         job["message"] = f"途中でエラーになりました: {e}"
     finally:
         job["finished_at"] = time.time()
+
+
+def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, standard_table: dict):
+    """1日・1競馬場ぶんを登録する。"""
+    for r in day["races"]:
+        if r["number"] is None or r["distance"] is None:
+            job["done_horses"] += len(r["horses"])
+            continue
+        label = f"{r['number']}R {r['name']}"
+        job["message"] = f"{day['venue']} {label} を登録しています"
+
+        existing = session.exec(
+            select(Race).where(
+                Race.date == day["date"],
+                Race.venue == day["venue"],
+                Race.race_number == r["number"],
+            )
+        ).first()
+
+        if existing and not overwrite:
+            group["results"].append({"race_id": existing.id, "label": label,
+                                   "status": "登録済みのため飛ばしました", "horses": []})
+            job["done_horses"] += len(r["horses"])
+            job["done_races"] += 1
+            continue
+
+        if existing:
+            race = existing
+            for old in session.exec(select(Horse).where(Horse.race_id == race.id)).all():
+                # レーティング用に保存していた当日情報・過去走・手動の加減点も消す
+                for pr in session.exec(select(PastRun).where(PastRun.horse_id == old.id)).all():
+                    session.delete(pr)
+                for model in (HorseEntry, RatingManual):
+                    extra = session.get(model, old.id)
+                    if extra:
+                        session.delete(extra)
+                session.delete(old)
+            race.race_name = r["name"]
+            race.surface = r["surface"]
+            race.distance = r["distance"]
+            status = "上書きしました"
+        else:
+            # その日の同じ馬場(芝/ダート)のレースに馬場状態が入っていれば、それを引き継ぐ
+            is_dirt = (r["surface"] or "").startswith("ダ")
+            inherited = ""
+            for other in session.exec(select(Race).where(Race.date == day["date"],
+                                                         Race.venue == day["venue"])).all():
+                if other.track_condition and (other.surface or "").startswith("ダ") == is_dirt:
+                    inherited = other.track_condition
+                    break
+            race = Race(
+                race_name=r["name"],
+                date=day["date"],
+                venue=day["venue"],
+                race_number=r["number"],
+                surface=r["surface"],
+                course_type="",
+                distance=r["distance"],
+                weather="",
+                track_condition=inherited,
+            )
+            status = "新しく登録しました"
+        session.add(race)
+        session.commit()
+        session.refresh(race)
+
+        info = session.get(RaceInfo, race.id) or RaceInfo(race_id=race.id)
+        info.condition = r["condition"]
+        session.add(info)
+
+        horse_rows = []
+        for h in r["horses"]:
+            age_category = age_category_from_sex_age(h["sex_age"])
+            usable = scorable_past_races(h["past_races"])
+            score_info = _score_past_races(standard_table, usable, age_category)
+            running_style = guess_running_style(h["past_races"])
+
+            memo_parts = [p for p in (h["sex_age"], h["jockey"],
+                                      f"{h['weight']}kg" if h["weight"] else "") if p]
+            horse = Horse(
+                race_id=race.id,
+                name=h["name"],
+                waku=h["waku"],
+                umaban=h["umaban"],
+                running_style=running_style,
+                memo_tag=" ".join(memo_parts),
+                past_performance_score=score_info["score"],
+                course_aptitude_score=5.0,
+                pace_score=5.0,
+            )
+            session.add(horse)
+            session.flush()   # horse.id を確定させる
+
+            # レーティング用: 当日の情報と過去走を保存する
+            session.add(HorseEntry(horse_id=horse.id, sex_age=h["sex_age"],
+                                   weight=h.get("weight_value"), jockey=h["jockey"]))
+            for idx, pr in enumerate(h["past_races"]):
+                session.add(PastRun(
+                    horse_id=horse.id, run_index=idx, date=pr["date"], venue=pr["venue"],
+                    class_text=pr["race_class_text"], finish=pr["finish"],
+                    field_size=pr["field_size"], surface=pr["surface"] or "",
+                    distance=pr["distance"], going=pr["going"], time_str=pr["time"],
+                    time_seconds=pr["time_seconds"], corners=pr["corners"],
+                    final_3f=pr["final_3f"], jockey=pr.get("jockey", ""), weight=pr.get("weight"),
+                ))
+            horse_rows.append({
+                "umaban": h["umaban"],
+                "name": h["name"],
+                "running_style": running_style,
+                "score": score_info["score"],
+                "sample_count": score_info["sample_count"],
+                "past_count": len(h["past_races"]),
+            })
+            job["done_horses"] += 1
+
+        job["message"] = f"{day['venue']} {label} を保存しています"
+        session.commit()
+        job["done_races"] += 1
+        group["results"].append({"race_id": race.id, "label": label,
+                                 "status": status, "horses": horse_rows})
 
 
 @router.get("/day-import")
@@ -186,23 +214,38 @@ async def day_import(
     request: Request,
     raw_text: str = Form(""),
     overwrite: str = Form(""),
-    upload: UploadFile | None = File(None),
+    uploads: list[UploadFile] | None = File(None),
 ):
-    text = raw_text
-    if upload is not None and upload.filename:
-        content = await upload.read()
-        text = content.decode("utf-8-sig", errors="replace")
+    # 選んだファイル(いくつでも)と、貼り付けたテキストを全部まとめて読む
+    sources = []
+    for up in uploads or []:
+        if up is not None and up.filename:
+            content = await up.read()
+            sources.append((up.filename, content.decode("utf-8-sig", errors="replace")))
+    if raw_text.strip():
+        sources.append(("貼り付けたテキスト", raw_text))
 
-    if not text.strip():
-        return _render(request, error="テキストを貼り付けるか、ファイルを選んでください。")
+    if not sources:
+        return _render(request, error="ファイルを選ぶか、テキストを貼り付けてください。")
 
-    day = parse_day_text(text)
-    if not day["date"] or not day["venue"]:
-        return _render(request, raw_text=text, errors=day["errors"],
-                       error="1行目付近に「D|日付|競馬場」の行が必要です。")
-    if not day["races"]:
-        return _render(request, raw_text=text, errors=day["errors"],
-                       error="R行(レース)が1つも見つかりませんでした。")
+    days, errors = [], []
+    for name, text in sources:
+        for chunk in split_days(text):
+            if not chunk.strip():
+                continue
+            day = parse_day_text(chunk)
+            errors += [f"{name}: {e}" for e in day["errors"]]
+            if not day["date"] or not day["venue"]:
+                errors.append(f"{name}: 「D|日付|競馬場」の行が無いので飛ばしました")
+                continue
+            if not day["races"]:
+                errors.append(f"{name}: R行(レース)が無いので飛ばしました")
+                continue
+            days.append(day)
+
+    if not days:
+        return _render(request, raw_text=raw_text, errors=errors,
+                       error="取り込めるデータがありませんでした。")
 
     # 1時間以上前に終わった取り込みの記録は消す
     now = time.time()
@@ -213,16 +256,16 @@ async def day_import(
     JOBS[job_id] = {
         "state": "running",
         "message": "準備しています",
-        "total_horses": sum(len(r["horses"]) for r in day["races"]),
+        "total_horses": sum(len(r["horses"]) for d in days for r in d["races"]),
         "done_horses": 0,
-        "total_races": len(day["races"]),
+        "total_races": sum(len(d["races"]) for d in days),
         "done_races": 0,
-        "results": [],
-        "errors": day["errors"],
-        "day_label": f"{day['date']} {day['venue']}",
+        "groups": [],
+        "errors": errors,
+        "day_label": "、".join(f"{d['date']} {d['venue']}" for d in days),
         "finished_at": None,
     }
-    threading.Thread(target=_run_import, args=(job_id, day, bool(overwrite)), daemon=True).start()
+    threading.Thread(target=_run_import, args=(job_id, days, bool(overwrite)), daemon=True).start()
     return RedirectResponse(f"/day-import/progress/{job_id}", status_code=303)
 
 
@@ -259,5 +302,5 @@ def day_import_result(request: Request, job_id: str):
     if not job:
         return HTMLResponse("この取り込みの記録が見つかりません(アプリを再起動すると消えます)", status_code=404)
     error = job["message"] if job["state"] == "error" else ""
-    return _render(request, results=job["results"], errors=job["errors"],
+    return _render(request, groups=job["groups"], errors=job["errors"],
                    day_label=job["day_label"], error=error)

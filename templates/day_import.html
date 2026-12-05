@@ -3,11 +3,12 @@
 {% block content %}
 <h1>1日分まとめて取り込み</h1>
 
-{% if results is not none %}
+{% if groups is not none %}
+{% for g in groups %}
 <div class="card">
-    <h2>{{ day_label }} の取り込み結果</h2>
-    {% for r in results %}
-    <h3>{{ r.label }}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキングを見る</a>)</h3>
+    <h2>{{ g.day_label }} の取り込み結果</h2>
+    {% for r in g.results %}
+    <h3>{{ r.label }}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> ／ <a href="/rating/race/{{ r.race_id }}">レーティング</a>)</h3>
     <p>{{ r.status }}</p>
     {% if r.horses %}
     <table>
@@ -29,6 +30,7 @@
     {% endif %}
     {% endfor %}
 </div>
+{% endfor %}
 {% endif %}
 
 {% if error %}
@@ -44,14 +46,28 @@
 {% endif %}
 
 <div class="card">
-    <p>Claudeが作った「D/R/H/P形式」の出走表ファイル(.txt)を選ぶか、中身を下に貼り付けてください。レースと出走馬をまとめて登録し、過去走内容のスコアを基準タイムから自動で計算します。</p>
+    <p>Claudeが作った「D/R/H/P形式」の出走表ファイル(.txt)を選ぶか、中身を下に貼り付けてください。
+        <strong>ファイルは複数まとめて選べます</strong>(Ctrlキーを押しながらクリック)。レースと出走馬をまとめて登録し、過去走内容のスコアを基準タイムから自動で計算します。</p>
     <p>コース適性と展開は5.0で仮登録されるので、ランキング画面で調整してください。</p>
     <form action="/day-import" method="post" enctype="multipart/form-data"
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">
-        <p><input type="file" name="upload" accept=".txt"></p>
+        <p><input type="file" name="uploads" accept=".txt" multiple id="day-files"></p>
+        <ul id="day-file-list" class="muted-text"></ul>
         <textarea name="raw_text" rows="14" style="width:100%; font-family:inherit; padding:0.6rem; border:1px solid var(--border); border-radius:4px;">{{ raw_text }}</textarea>
         <p><label><input type="checkbox" name="overwrite" value="1"> 同じ日・場・レース番号がすでにあれば上書きする</label></p>
         <button type="submit">取り込む</button>
     </form>
 </div>
+<script>
+    // 選んだファイルの名前を一覧で見せる
+    document.getElementById('day-files').addEventListener('change', function () {
+        const list = document.getElementById('day-file-list');
+        list.innerHTML = '';
+        Array.from(this.files).forEach(function (f) {
+            const li = document.createElement('li');
+            li.textContent = f.name;
+            list.appendChild(li);
+        });
+    });
+</script>
 {% endblock %}

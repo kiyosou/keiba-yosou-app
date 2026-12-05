@@ -614,3 +614,5 @@ table th {
 .confusion td, .confusion th { text-align: center; }
 .muted-row td { color: var(--text-muted); }
 .loss-history { word-break: break-all; }
+.day-going-form { margin: 0 0 0.8rem; }
+.day-going-form select { padding: 0.3rem 0.5rem; }
