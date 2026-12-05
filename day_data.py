@@ -5,6 +5,7 @@
     R|レース番号|レース名|クラス条件|芝/ダート|距離
     H|枠|馬番|馬名|性齢|斤量|騎手
     P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F|騎手|斤量  (騎手・斤量は無くてもよい)
+    O|レース番号|馬番|単勝オッズ|人気|馬体重|増減  (オッズの更新用。R/H行が無いファイルでもよい)
 「#」で始まる行と空行は読み飛ばす。未発表の項目は空欄のままでよい。
 """
 import re
@@ -45,7 +46,7 @@ def _normalize_surface(text: str) -> str:
 
 def parse_day_text(text: str) -> dict:
     text = unicodedata.normalize("NFKC", text or "")
-    day = {"date": "", "venue": "", "races": [], "errors": []}
+    day = {"date": "", "venue": "", "races": [], "odds": [], "errors": []}
     race = None
     horse = None
 
@@ -122,8 +123,23 @@ def parse_day_text(text: str) -> dict:
                 "weight": _to_float(cols[12]),
             })
 
+        elif kind == "O":
+            # O|レース番号|馬番|単勝オッズ|人気|馬体重|増減
+            cols += [""] * (7 - len(cols))
+            race_no, umaban = _to_int(cols[1]), _to_int(cols[2])
+            if race_no is None or umaban is None:
+                day["errors"].append(f"{line_no}行目: オッズの行のレース番号か馬番が読めません")
+                continue
+            diff = cols[6].replace("+", "")
+            day["odds"].append({
+                "race": race_no, "umaban": umaban,
+                "odds": _to_float(cols[3]), "popularity": _to_int(cols[4]),
+                "body_weight": _to_int(cols[5]),
+                "body_weight_diff": int(diff) if re.fullmatch(r"-?\d+", diff) else None,
+            })
+
         else:
-            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P のどれでもありません")
+            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P/O のどれでもありません")
 
     return day
 

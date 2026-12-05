@@ -7,7 +7,7 @@ from sqlmodel import Session, select
 
 from database import engine
 from models import Race, Horse, StandardTime, ActualResult, RaceResult
-from rating_models import RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun
+from rating_models import RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun, HorseLive
 from templates import templates
 import rating as R
 import learning as L
@@ -68,6 +68,7 @@ def rate_race(session, race: Race, s: dict, standard_table: dict) -> list[dict]:
         for r in session.exec(select(PastRun).where(PastRun.horse_id.in_(ids)).order_by(PastRun.run_index)).all():
             runs_by_horse.setdefault(r.horse_id, []).append(run_to_dict(r))
     manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(ids))).all()} if ids else {}
+    lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(ids))).all()} if ids else {}
     styles = [h.running_style for h in horses]
 
     rows = []
@@ -79,7 +80,7 @@ def rate_race(session, race: Race, s: dict, standard_table: dict) -> list[dict]:
         result = R.rate_horse(entry, runs_by_horse.get(h.id, []), race_d, styles, standard_table, s,
                               manual=m.points if m else 0.0)
         result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "",
-                       "has_data": e is not None})
+                       "has_data": e is not None, "live": lives.get(h.id)})
         rows.append(result)
     rows.sort(key=lambda r: r["total"], reverse=True)
     for i, r in enumerate(rows, start=1):
@@ -143,10 +144,11 @@ def rating_race(request: Request, race_id: int):
         same_day = session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
                                 .order_by(Race.race_number)).all()
         goings = day_goings(session, race.date, race.venue, upto_race_number=race.race_number)
+        odds_time = max((r["live"].updated_at for r in rows if r["live"] and r["live"].updated_at), default="")
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "",
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
-        "same_day": same_day, "has_finish": bool(finishes), "goings": goings,
+        "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,
     })
 
 

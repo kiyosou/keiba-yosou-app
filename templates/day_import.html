@@ -8,7 +8,7 @@
 <div class="card">
     <h2>{{ g.day_label }} の取り込み結果</h2>
     {% for r in g.results %}
-    <h3>{{ r.label }}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> ／ <a href="/rating/race/{{ r.race_id }}">レーティング</a>)</h3>
+    <h3>{{ r.label }}{% if r.race_id %}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> ／ <a href="/rating/race/{{ r.race_id }}">レーティング</a>){% endif %}</h3>
     <p>{{ r.status }}</p>
     {% if r.horses %}
     <table>
@@ -47,7 +47,8 @@
 
 <div class="card">
     <p>Claudeが作った「D/R/H/P形式」の出走表ファイル(.txt)を選ぶか、中身を下に貼り付けてください。
-        <strong>ファイルは複数まとめて選べます</strong>(Ctrlキーを押しながらクリック)。レースと出走馬をまとめて登録し、過去走内容のスコアを基準タイムから自動で計算します。</p>
+        <strong>ファイルは複数まとめて選べます</strong>(Ctrlキーを押しながらクリック)。
+        オッズのファイル(O行)を選ぶと、登録済みの馬のオッズ・人気・馬体重だけを更新します。レースと出走馬をまとめて登録し、過去走内容のスコアを基準タイムから自動で計算します。</p>
     <p>コース適性と展開は5.0で仮登録されるので、ランキング画面で調整してください。</p>
     <form action="/day-import" method="post" enctype="multipart/form-data"
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">

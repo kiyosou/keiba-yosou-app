@@ -20,6 +20,15 @@ class HorseEntry(SQLModel, table=True):
     jockey: str = ""
 
 
+class HorseLive(SQLModel, table=True):
+    """当日に変わる情報(人気・馬体重)。単勝オッズは Horse.odds に入れる。"""
+    horse_id: int = Field(primary_key=True)
+    popularity: int | None = None
+    body_weight: int | None = None
+    body_weight_diff: int | None = None
+    updated_at: str = ""
+
+
 class PastRun(SQLModel, table=True):
     """出走馬の過去走(新しい順に run_index = 0, 1, 2 ...)。"""
     id: int | None = Field(default=None, primary_key=True)
