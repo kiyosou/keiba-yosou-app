@@ -616,3 +616,15 @@ table th {
 .loss-history { word-break: break-all; }
 .day-going-form { margin: 0 0 0.8rem; }
 .day-going-form select { padding: 0.3rem 0.5rem; }
+
+/* 人気と着順の差(大敗) */
+.loss-auto td { color: var(--muted, #888); }
+.loss-check { background: rgba(230, 160, 0, 0.12); }
+.loss-furi td { text-decoration: line-through; color: var(--muted, #888); }
+.loss-furi td form, .loss-furi td form * { text-decoration: none; }
+.check-mark {
+    display: inline-block; margin-left: 0.3rem; padding: 0 0.35rem; border-radius: 3px;
+    font-size: 0.75rem; background: #e6a000; color: #fff; vertical-align: middle;
+}
+.verdict-form { display: flex; gap: 0.3rem; margin-top: 0.3rem; flex-wrap: wrap; }
+.verdict-form button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }

@@ -46,7 +46,11 @@
     <div class="settings-grid wide">
         {% for it in groups.param %}
         <label>{{ it.label }}
+            {% if it.key == "recent_weights" %}
+            <input type="text" name="text_{{ it.key }}" value="{{ it.text }}">
+            {% else %}
             <input type="number" step="0.05" name="value_{{ it.key }}" value="{{ it.value }}">
+            {% endif %}
             {% if it.note %}<span class="muted-text">{{ it.note }}</span>{% endif %}
         </label>
         {% endfor %}

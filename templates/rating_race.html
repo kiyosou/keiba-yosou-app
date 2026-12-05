@@ -64,7 +64,7 @@
             </td>
             <td>{{ r.entry.jockey or "-" }}<br><span class="muted-text">{{ r.entry.weight if r.entry.weight else "" }}{% if r.entry.weight %}kg{% endif %}</span></td>
             <td class="num-cell">
-                {{ r.ability.value }}{% if r.ability.estimated %}<span class="est-mark" title="使える過去走が無いので、今回のクラスから仮に決めた値">仮</span>{% endif %}
+                {{ r.ability.value }}{% if r.ability.checks %}<span class="check-mark" title="人気馬の大敗が過去走にあります(要確認)">要確認</span>{% endif %}{% if r.ability.estimated %}<span class="est-mark" title="使える過去走が無いので、今回のクラスから仮に決めた値">仮</span>{% endif %}
             </td>
             <td class="wrap-cell">
                 {% for it in r["items"] %}
@@ -88,20 +88,33 @@
                     <p class="muted-text">この馬は過去走のデータがありません(1日分まとめて取り込みで登録すると計算できます)。</p>
                     {% elif r.ability.perfs %}
                     <table class="sub-table">
-                        <thead><tr><th>日付</th><th>場</th><th>レース</th><th>コース</th><th>馬場</th><th>着順</th><th>時計</th><th>基礎点</th><th>補正</th><th>内容点</th></tr></thead>
+                        <thead><tr><th>日付</th><th>場</th><th>レース</th><th>コース</th><th>馬場</th><th>人気</th><th>着順</th><th>時計</th><th>基礎点</th><th>補正</th><th>内容点</th><th>重み</th></tr></thead>
                         <tbody>
                         {% for p in r.ability.perfs %}
-                            <tr class="{% if p.used %}used-run{% endif %}">
+                            <tr class="{% if p.used %}used-run{% endif %}{% if p.loss %} loss-{{ p.loss }}{% endif %}">
                                 <td>{{ p.run.date }}</td><td>{{ p.run.venue }}</td><td>{{ p.run.class_text }}</td>
                                 <td>{{ p.run.surface }}{{ p.run.distance }}</td><td>{{ p.run.going }}</td>
+                                <td>{{ p.run.popularity or "-" }}</td>
                                 <td>{{ p.run.finish }}/{{ p.run.field_size }}</td><td>{{ p.run.time_str }}</td>
-                                <td>{{ p.base }}</td><td>{{ "%+g"|format(p.adjust) }}<br><span class="muted-text">{{ p.how }}</span></td>
-                                <td><strong>{{ p.points }}</strong>{% if p.used %} ★{% endif %}</td>
+                                <td>{{ p.base }}</td><td>{{ "%+g"|format(p.adjust) }}<br><span class="muted-text">{{ p.how }}</span>
+                                    {% if p.loss in ("check", "furi", "chikara") %}
+                                    <form action="/rating/verdict" method="post" class="verdict-form">
+                                        <input type="hidden" name="horse_name" value="{{ r.horse.name }}">
+                                        <input type="hidden" name="date" value="{{ p.run.date }}">
+                                        <input type="hidden" name="back" value="/rating/race/{{ race.id }}#horse-{{ r.horse.id }}">
+                                        <button type="submit" name="verdict" value="不利" class="{% if p.loss != 'furi' %}secondary-button{% endif %}">不利</button>
+                                        <button type="submit" name="verdict" value="力負け" class="{% if p.loss != 'chikara' %}secondary-button{% endif %}">力負け</button>
+                                        {% if p.loss != "check" %}<button type="submit" name="verdict" value="" class="secondary-button">取消</button>{% endif %}
+                                    </form>
+                                    {% endif %}
+                                </td>
+                                <td><strong>{{ p.points }}</strong></td>
+                                <td>{{ p.weight ~ "%" if p.used else "-" }}</td>
                             </tr>
                         {% endfor %}
                         </tbody>
                     </table>
-                    <p class="muted-text">★ = 能力値に使った走(直近4走のうち良い2走の平均)</p>
+                    <p class="muted-text">能力値 = 直近の走りの内容点を、前走ほど重くして平均したもの(重みの列)。人気より大きく負けた走りは自動で減点、人気馬の大敗は「要確認」です。</p>
                     {% else %}
                     <p class="muted-text">使える過去走(JRAの平地のレース)が無いので、今回のクラスから仮の値にしています。</p>
                     {% endif %}
@@ -117,5 +130,5 @@
     </tbody>
 </table>
 </div>
-<p class="page-nav"><a href="/rating">レーティングのレース一覧へ</a> ／ <a href="/rating/settings">加減点ルール設定</a> ／ <a href="/horses/ranking-page/{{ race.id }}">10点満点のランキング</a></p>
+<p class="page-nav"><a href="/rating">レーティングのレース一覧へ</a> ／ <a href="/rating/check?date={{ race.date }}">人気馬の大敗の確認</a> ／ <a href="/rating/settings">加減点ルール設定</a> ／ <a href="/horses/ranking-page/{{ race.id }}">10点満点のランキング</a></p>
 {% endblock %}

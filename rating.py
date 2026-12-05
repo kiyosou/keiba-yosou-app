@@ -3,12 +3,21 @@
 合計点 = 能力値 + 当日の加減点(ルールごと) + 手動の加減点
 
 ■ 能力値
-  過去走1走ごとに「走りの内容点」を出し、直近4走のうち良い2走の平均をとる。
+  過去走1走ごとに「走りの内容点」を出し、直近5走を「前走ほど重く」平均する
+  (初期値: 前走35% ・2走前25% ・3走前20% ・4走前12% ・5走前8%。走数が少なければ、ある分で割り直す)。
     走りの内容点 = そのレースのクラスの基礎点 + 時計の補正
     ・クラスの基礎点 … そのクラスを「平均的な勝ちタイムで勝った馬」の点(未勝利40、G1 100 など)
     ・時計の補正 …… 基準タイム(勝ちタイムの平均)より速ければプラス、遅ければマイナス。
-                    1600mに換算して1秒あたり time_coef 点。馬場状態のぶんは基準タイムを補正してから比べる。
+                    1600mに換算して1秒あたり time_coef 点(上限 ±time_clip)。馬場状態のぶんは基準タイムを補正してから比べる。
     ・基準タイムが無い条件では、時計の代わりに着順で補正する。
+
+■ 人気と着順の差(大敗)
+  着順が「人気 + 6」より悪い走りを大敗とする(例: 2番人気で8着以下、7番人気で13着以下)。
+    ・6番人気以下の大敗 … 力負けとみなし、時計のプラスは付けずに -15点。
+    ・1〜5番人気の大敗 … 不利や展開のせいかもしれないので「要確認」にする。
+        自分で「不利」と判定 → その走は平均に入れない
+        自分で「力負け」と判定 → 人気薄の大敗と同じく -15点
+        判定するまで → ふつうに計算する
 
 ■ 当日の加減点
   ルールごとに「当てはまる度合い x」(当てはまれば1、斤量差のように数で表すものはその数)を出し、
@@ -45,9 +54,16 @@ DEFAULT_SETTINGS = [
     ("base_g1", "GⅠ", "base", 100, "", ""),
 
     # 計算の係数
-    ("time_coef", "時計の補正(1600m換算で1秒あたりの点)", "param", 15, "",
+    ("time_coef", "時計の補正(1600m換算で1秒あたりの点)", "param", 8, "",
      "基準タイムより1秒速いと何点プラスか。距離が長いほど1秒の重みは小さくする(1600m÷距離 を掛ける)"),
-    ("time_clip", "時計の補正の上限(±点)", "param", 25, "", "大きく負けたレースで点が下がりすぎないようにする"),
+    ("time_clip", "時計の補正の上限(±点)", "param", 15, "", "1回だけ時計が良かった・悪かった走で点が動きすぎないようにする"),
+    ("recent_weights", "直近の走りの重み(前走から順に%)", "param", 5, "35,25,20,12,8",
+     "カンマ区切り。数の個数が「何走前まで見るか」になる。点数の欄は使わない"),
+    ("big_loss_margin", "大敗とみなす着順の差(着順 − 人気 がこれ以上)", "param", 6, "",
+     "6なら、2番人気で8着以下・7番人気で13着以下が大敗"),
+    ("big_loss_pop", "自動で減点する人気(この人気より下の大敗)", "param", 6, "",
+     "6なら6番人気以下の大敗を自動で減点。それより上の人気の大敗は「要確認」にする"),
+    ("big_loss_penalty", "大敗(力負け)の走りの減点", "param", -15, "", "時計のプラスも付けない"),
     ("going_turf_yaya", "芝・稍重のとき基準タイムに足す秒(1000mあたり)", "param", 0.3, "", ""),
     ("going_turf_omo", "芝・重のとき基準タイムに足す秒(1000mあたり)", "param", 0.6, "", ""),
     ("going_turf_furyo", "芝・不良のとき基準タイムに足す秒(1000mあたり)", "param", 1.0, "", ""),
@@ -211,35 +227,93 @@ def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
         diff = (standard + adj) - run["time_seconds"]   # プラス = 基準より速い
         pts = s["time_coef"]["value"] * diff * 1600 / run["distance"]
         clip = s["time_clip"]["value"]
-        pts = max(-clip, min(clip, pts))
-        return {"points": round(base + pts, 1), "base": base, "adjust": round(pts, 1),
-                "how": f"基準比 {diff:+.1f}秒", "run": run}
+        pts = round(max(-clip, min(clip, pts)), 1)
+        how = f"基準比 {diff:+.1f}秒"
+    else:
+        pts = finish_adjust(finish)
+        how = f"{finish}着(基準タイムなし)"
 
-    adj = finish_adjust(finish)
-    return {"points": round(base + adj, 1), "base": base, "adjust": adj,
-            "how": f"{finish}着(基準タイムなし)", "run": run}
+    # 人気と着順の差
+    loss = big_loss_status(run, s)
+    penalty = 0.0
+    exclude = False
+    if loss in ("auto", "chikara"):
+        # 力負け: 時計のプラスは付けず、減点する
+        pts = min(pts, 0.0)
+        penalty = s["big_loss_penalty"]["value"]
+        how += " ／ 大敗(人気薄)" if loss == "auto" else " ／ 大敗(力負けと判定)"
+    elif loss == "furi":
+        exclude = True
+        how += " ／ 大敗(不利と判定→平均に入れない)"
+    elif loss == "check":
+        how += " ／ 人気馬の大敗(要確認)"
+    return {"points": round(base + pts + penalty, 1), "base": base, "adjust": round(pts + penalty, 1),
+            "how": how, "run": run, "loss": loss, "exclude": exclude, "used": False, "weight": 0}
+
+
+def big_loss_status(run: dict, s: dict) -> str:
+    """人気と着順の差から、この走りの扱いを決める。
+    "" = ふつう / "auto" = 人気薄の大敗(自動で減点) / "check" = 人気馬の大敗(要確認)
+    "furi" = 不利と判定済み / "chikara" = 力負けと判定済み"""
+    pop = run.get("popularity")
+    finish = finish_number(run)
+    if not pop or finish is None:
+        return ""
+    if finish - pop < s["big_loss_margin"]["value"]:
+        return ""
+    if pop >= s["big_loss_pop"]["value"]:
+        return "auto"
+    verdict = run.get("verdict", "")
+    if verdict == "不利":
+        return "furi"
+    if verdict == "力負け":
+        return "chikara"
+    return "check"
+
+
+def recent_weights(s: dict) -> list[float]:
+    """「35,25,20,12,8」→ [35, 25, 20, 12, 8]。読めなければ初期値。"""
+    nums = []
+    for part in re.split(r"[,、\s]+", s["recent_weights"]["text"] or ""):
+        try:
+            v = float(part)
+        except ValueError:
+            continue
+        if v > 0:
+            nums.append(v)
+    return nums or [35, 25, 20, 12, 8]
 
 
 def ability(runs: list[dict], standard_table: dict, horse_age_now, race_year, race_condition: str,
-            s: dict, recent: int = 4, best: int = 2) -> dict:
-    """能力値 = 直近 recent 走のうち、良い best 走の「走りの内容点」の平均。"""
-    perfs = []
+            s: dict) -> dict:
+    """能力値 = 直近の走りの「走りの内容点」を、前走ほど重くして平均したもの。
+    「不利」と判定した走りは飛ばして、その次の走りを数える。"""
+    weights = recent_weights(s)
+    perfs = []      # 画面に出す走り(飛ばした走りも含む)
+    counted = []    # 平均に入れる走り
     for run in runs:
         p = run_performance(run, standard_table, horse_age_now, race_year, s)
-        if p:
-            perfs.append(p)
-        if len(perfs) >= recent:
+        if not p:
+            continue
+        perfs.append(p)
+        if p["exclude"]:
+            p["weight"] = 0
+            continue
+        counted.append(p)
+        if len(counted) >= len(weights):
             break
-    if not perfs:
+    if not counted:
         # 新馬など、使える過去走が無い: 今回のクラスの基礎点 - 8 を仮の値にする
         est = class_points(race_condition, s) - 8
-        return {"value": est, "estimated": True, "perfs": [], "used": []}
-    ranked = sorted(perfs, key=lambda p: p["points"], reverse=True)[:best]
-    value = sum(p["points"] for p in ranked) / len(ranked)
-    used_ids = {id(p) for p in ranked}
-    for p in perfs:
-        p["used"] = id(p) in used_ids
-    return {"value": round(value, 1), "estimated": False, "perfs": perfs}
+        return {"value": est, "estimated": True, "perfs": perfs, "checks": [p for p in perfs if p["loss"] == "check"]}
+    w = weights[:len(counted)]
+    total_w = sum(w)
+    value = sum(p["points"] * wi for p, wi in zip(counted, w)) / total_w
+    for p, wi in zip(counted, w):
+        p["weight"] = round(wi / total_w * 100)
+        p["used"] = True
+    return {"value": round(value, 1), "estimated": False, "perfs": perfs,
+            "checks": [p for p in perfs if p["loss"] == "check"]}
 
 
 # ---------------------------------------------------------------------------

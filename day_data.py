@@ -2,10 +2,11 @@
 
 テキストの書き方:
     D|日付|競馬場
-    R|レース番号|レース名|クラス条件|芝/ダート|距離
+    R|レース番号|レース名|クラス条件|芝/ダート|距離|馬場(結果のファイルだけ。無くてもよい)
     H|枠|馬番|馬名|性齢|斤量|騎手
-    P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F|騎手|斤量  (騎手・斤量は無くてもよい)
+    P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F|騎手|斤量|人気  (騎手・斤量・人気は無くてもよい)
     O|レース番号|馬番|単勝オッズ|人気|馬体重|増減  (オッズの更新用。R/H行が無いファイルでもよい)
+    F|レース番号|馬番|着順|タイム|通過順|上がり3F|人気|馬体重|増減  (レース結果。学習に使う)
 「#」で始まる行と空行は読み飛ばす。未発表の項目は空欄のままでよい。
 """
 import re
@@ -46,7 +47,7 @@ def _normalize_surface(text: str) -> str:
 
 def parse_day_text(text: str) -> dict:
     text = unicodedata.normalize("NFKC", text or "")
-    day = {"date": "", "venue": "", "races": [], "odds": [], "errors": []}
+    day = {"date": "", "venue": "", "races": [], "odds": [], "finishes": [], "errors": []}
     race = None
     horse = None
 
@@ -62,13 +63,14 @@ def parse_day_text(text: str) -> dict:
             day["venue"] = cols[2] if len(cols) > 2 else ""
 
         elif kind == "R":
-            cols += [""] * (6 - len(cols))
+            cols += [""] * (7 - len(cols))
             race = {
                 "number": _to_int(cols[1]),
                 "name": cols[2],
                 "condition": cols[3],
                 "surface": _normalize_surface(cols[4]),
                 "distance": _to_int(cols[5]),
+                "going": cols[6] if cols[6] in ("良", "稍重", "重", "不良") else "",
                 "horses": [],
             }
             if race["number"] is None or race["distance"] is None:
@@ -100,7 +102,7 @@ def parse_day_text(text: str) -> dict:
             if horse is None:
                 day["errors"].append(f"{line_no}行目: H行より前に近走が書かれています")
                 continue
-            cols += [""] * (13 - len(cols))
+            cols += [""] * (14 - len(cols))
             surface, distance = _parse_course(cols[6])
             time_str = cols[8]
             seconds = time_str_to_seconds(time_str) if re.match(r"^\d", time_str) else 0.0
@@ -121,6 +123,7 @@ def parse_day_text(text: str) -> dict:
                 "final_3f": cols[10],
                 "jockey": re.sub(r"^[▲△☆★◇]", "", cols[11]),
                 "weight": _to_float(cols[12]),
+                "popularity": _to_int(cols[13]),
             })
 
         elif kind == "O":
@@ -138,8 +141,23 @@ def parse_day_text(text: str) -> dict:
                 "body_weight_diff": int(diff) if re.fullmatch(r"-?\d+", diff) else None,
             })
 
+        elif kind == "F":
+            # F|レース番号|馬番|着順|タイム|通過順|上がり3F|人気|馬体重|増減  (レース結果)
+            cols += [""] * (10 - len(cols))
+            race_no, umaban = _to_int(cols[1]), _to_int(cols[2])
+            if race_no is None or umaban is None:
+                day["errors"].append(f"{line_no}行目: 結果の行のレース番号か馬番が読めません")
+                continue
+            diff = cols[9].replace("+", "")
+            day["finishes"].append({
+                "race": race_no, "umaban": umaban, "finish": cols[3], "time": cols[4],
+                "corners": cols[5], "final_3f": cols[6], "popularity": _to_int(cols[7]),
+                "body_weight": _to_int(cols[8]),
+                "body_weight_diff": int(diff) if re.fullmatch(r"-?\d+", diff) else None,
+            })
+
         else:
-            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P/O のどれでもありません")
+            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P/O/F のどれでもありません")
 
     return day
 

@@ -81,3 +81,19 @@ class LearnRun(SQLModel, table=True):
     suggested_json: str = ""    # 重みを「能力値何点ぶんか」に直した点数 {キー: 点}
     metrics_json: str = ""      # 混同行列・F値など
     params_json: str = ""       # 学習率・正則化などの設定
+
+
+class PastRunNote(SQLModel, table=True):
+    """過去走の人気(PastRun に列を足すと既存のデータベースで使えなくなるので、別のテーブルにする)。"""
+    id: int | None = Field(default=None, primary_key=True)
+    horse_id: int = Field(index=True)
+    run_index: int = 0
+    popularity: int | None = None
+
+
+class RunVerdict(SQLModel, table=True):
+    """人気馬(1〜5番人気)が大敗した走りを、自分で見て判定した結果。
+    「馬名|日付」をキーにするので、その馬が次に出るレースでも同じ判定が使われる。"""
+    key: str = Field(primary_key=True)      # 例: "ローシャムパーク|2025-06-15"
+    verdict: str = ""                       # 不利 / 力負け
+    note: str = ""

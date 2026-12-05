@@ -7,7 +7,8 @@ from sqlmodel import Session, select
 
 from database import engine
 from models import Race, Horse, StandardTime, ActualResult, RaceResult
-from rating_models import RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun, HorseLive
+from rating_models import (RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun, HorseLive,
+                           PastRunNote, RunVerdict)
 from templates import templates
 import rating as R
 import learning as L
@@ -21,10 +22,22 @@ SUGGEST_LIMIT = 10   # おすすめの点数の上限(±点)
 # ---------------------------------------------------------------------------
 # 共通
 # ---------------------------------------------------------------------------
+# 能力値の計算を「直近5走の重み付き平均+大敗の減点」に変えたときに、時計の換算も一緒に変えた。
+# 古い初期値のまま使っている場合だけ、新しい初期値に置き換える(自分で変えた値はそのまま)。
+OLD_DEFAULTS = {"time_coef": (15.0, 8.0), "time_clip": (25.0, 15.0)}
+
+
 def ensure_settings(session) -> dict:
     """設定が無ければ初期値で作り、{キー: 設定} を返す。"""
     rows = {r.key: r for r in session.exec(select(RatingSetting)).all()}
     added = False
+    if rows and "recent_weights" not in rows:
+        for key, (old, new) in OLD_DEFAULTS.items():
+            row = rows.get(key)
+            if row and float(row.value) == old:
+                row.value = new
+                session.add(row)
+                added = True
     for i, (key, label, kind, value, text, note) in enumerate(R.DEFAULT_SETTINGS):
         if key not in rows:
             session.add(RatingSetting(key=key, label=label, kind=kind, value=float(value),
@@ -44,18 +57,27 @@ def load_standard_table(session) -> dict:
     return table
 
 
-def run_to_dict(r: PastRun) -> dict:
+def run_to_dict(r: PastRun, popularity=None, verdict: str = "") -> dict:
     return {"date": r.date, "venue": r.venue, "class_text": r.class_text, "finish": r.finish,
             "field_size": r.field_size, "surface": r.surface, "distance": r.distance, "going": r.going,
             "time_str": r.time_str, "time_seconds": r.time_seconds, "corners": r.corners,
-            "final_3f": r.final_3f, "jockey": r.jockey, "weight": r.weight}
+            "final_3f": r.final_3f, "jockey": r.jockey, "weight": r.weight,
+            "popularity": popularity, "verdict": verdict}
+
+
+def verdict_key(horse_name: str, date: str) -> str:
+    return f"{horse_name}|{date}"
+
+
+def load_verdicts(session) -> dict:
+    return {v.key: v.verdict for v in session.exec(select(RunVerdict)).all()}
 
 
 def latest_learn(session):
     return session.exec(select(LearnRun).order_by(LearnRun.id.desc())).first()
 
 
-def rate_race(session, race: Race, s: dict, standard_table: dict) -> list[dict]:
+def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict | None = None) -> list[dict]:
     """レースの全馬の合計点と内訳を、合計点の高い順に返す。"""
     info = session.get(RaceInfo, race.id)
     race_d = {"date": race.date, "venue": race.venue, "surface": race.surface, "distance": race.distance,
@@ -63,10 +85,17 @@ def rate_race(session, race: Race, s: dict, standard_table: dict) -> list[dict]:
     horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
     ids = [h.id for h in horses]
     entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(ids))).all()} if ids else {}
+    if verdicts is None:
+        verdicts = load_verdicts(session)
+    names = {h.id: h.name for h in horses}
     runs_by_horse: dict[int, list] = {}
     if ids:
+        pops = {(n.horse_id, n.run_index): n.popularity
+                for n in session.exec(select(PastRunNote).where(PastRunNote.horse_id.in_(ids))).all()}
         for r in session.exec(select(PastRun).where(PastRun.horse_id.in_(ids)).order_by(PastRun.run_index)).all():
-            runs_by_horse.setdefault(r.horse_id, []).append(run_to_dict(r))
+            runs_by_horse.setdefault(r.horse_id, []).append(
+                run_to_dict(r, pops.get((r.horse_id, r.run_index)),
+                            verdicts.get(verdict_key(names[r.horse_id], r.date), "")))
     manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(ids))).all()} if ids else {}
     lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(ids))).all()} if ids else {}
     styles = [h.running_style for h in horses]
@@ -218,6 +247,57 @@ def rating_set_manual(horse_id: int, points: str = Form("0"), note: str = Form("
 
 
 # ---------------------------------------------------------------------------
+# 人気馬の大敗の判定(不利 / 力負け)
+# ---------------------------------------------------------------------------
+VERDICTS = ["不利", "力負け"]
+
+
+@router.post("/rating/verdict")
+def rating_set_verdict(horse_name: str = Form(...), date: str = Form(...), verdict: str = Form(""),
+                       note: str = Form(""), back: str = Form("/rating/check")):
+    """過去走の判定を保存する。verdict が空なら判定を消す。"""
+    key = verdict_key(horse_name.strip(), date.strip())
+    with Session(engine) as session:
+        row = session.get(RunVerdict, key)
+        if verdict in VERDICTS:
+            row = row or RunVerdict(key=key)
+            row.verdict = verdict
+            row.note = note.strip()
+            session.add(row)
+        elif row:
+            session.delete(row)
+        session.commit()
+    if not back.startswith("/rating"):
+        back = "/rating/check"
+    return RedirectResponse(back, status_code=303)
+
+
+@router.get("/rating/check")
+def rating_check(request: Request, date: str = ""):
+    """その日のレースに出る馬の「人気馬の大敗(要確認)」と、判定済みの走りの一覧。"""
+    with Session(engine) as session:
+        dates = sorted({r.date for r in session.exec(select(Race)).all()}, reverse=True)
+        if not date and dates:
+            date = dates[0]
+        s = ensure_settings(session)
+        standard_table = load_standard_table(session)
+        verdicts = load_verdicts(session)
+        items = []
+        for race in session.exec(select(Race).where(Race.date == date)
+                                 .order_by(Race.venue, Race.race_number)).all():
+            for row in rate_race(session, race, s, standard_table, verdicts):
+                for p in row["ability"]["perfs"]:
+                    if p["loss"] in ("check", "furi", "chikara"):
+                        run = p["run"]
+                        items.append({"race": race, "horse": row["horse"], "rank": row["rank"], "perf": p,
+                                      "run": run, "verdict": run.get("verdict", "")})
+    return templates.TemplateResponse("rating_check.html", {
+        "request": request, "date": date, "dates": dates, "items": items,
+        "n_check": sum(1 for i in items if i["perf"]["loss"] == "check"),
+    })
+
+
+# ---------------------------------------------------------------------------
 # 加減点ルールの設定
 # ---------------------------------------------------------------------------
 @router.get("/rating/settings")
@@ -273,11 +353,12 @@ def build_dataset(session, s: dict) -> list[dict]:
     standard_table = load_standard_table(session)
     data = []
     entry_ids = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
+    verdicts = load_verdicts(session)
     for race in session.exec(select(Race).order_by(Race.date, Race.race_number)).all():
         finishes = finishes_for_race(session, race)
         if not finishes:
             continue
-        rows = [r for r in rate_race(session, race, s, standard_table) if r["horse"].id in entry_ids]
+        rows = [r for r in rate_race(session, race, s, standard_table, verdicts) if r["horse"].id in entry_ids]
         if len(rows) < 4:
             continue
         samples = []

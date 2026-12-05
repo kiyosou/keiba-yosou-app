@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}人気馬の大敗の確認{% endblock %}
+{% block content %}
+<h1>人気馬の大敗の確認</h1>
+
+<div class="card">
+    <p>1〜5番人気で、着順が「人気 + 6」より悪かった走りの一覧です(例: 2番人気で8着以下)。
+        不利があったのか、力負けなのかを見て判定してください。</p>
+    <ul class="muted-text">
+        <li><strong>不利</strong> … その走りは能力値の平均に入れません(次の走りを代わりに数えます)</li>
+        <li><strong>力負け</strong> … 人気薄の大敗と同じように減点します</li>
+        <li>判定しないあいだは、ふつうの走りとして計算します</li>
+    </ul>
+    <p class="muted-text">判定は「馬名と日付」で保存するので、その馬が次に出るレースでも同じ判定が使われます。</p>
+    <form method="get" action="/rating/check" class="inline-form">
+        <label>開催日
+            <select name="date" onchange="this.form.submit()">
+                {% for d in dates %}<option value="{{ d }}" {% if d == date %}selected{% endif %}>{{ d }}</option>{% endfor %}
+            </select>
+        </label>
+    </form>
+</div>
+
+{% if not items %}
+<p class="empty-message">{{ date }} のレースに、確認が必要な走りはありません(過去走の人気が入っているデータだけ判定できます)。</p>
+{% else %}
+<p>未判定: <strong>{{ n_check }}</strong> 件</p>
+<div class="wide-table">
+<table>
+    <thead>
+        <tr><th>今回のレース</th><th>馬</th><th>過去走</th><th>人気→着順</th><th>判定</th></tr>
+    </thead>
+    <tbody>
+    {% for it in items %}
+    <tr class="{% if it.perf.loss == 'check' %}loss-check{% endif %}">
+        <td><a href="/rating/race/{{ it.race.id }}#horse-{{ it.horse.id }}">{{ it.race.venue }}{{ it.race.race_number }}R</a><br><span class="muted-text">レーティング{{ it.rank }}位</span></td>
+        <td class="wrap-cell"><strong>{{ it.horse.name }}</strong></td>
+        <td class="wrap-cell">{{ it.run.date }} {{ it.run.venue }}<br>{{ it.run.class_text }} {{ it.run.surface }}{{ it.run.distance }}</td>
+        <td>{{ it.run.popularity }}番人気 → {{ it.run.finish }}着/{{ it.run.field_size }}頭</td>
+        <td>
+            <form action="/rating/verdict" method="post" class="verdict-form">
+                <input type="hidden" name="horse_name" value="{{ it.horse.name }}">
+                <input type="hidden" name="date" value="{{ it.run.date }}">
+                <input type="hidden" name="back" value="/rating/check?date={{ date }}">
+                <button type="submit" name="verdict" value="不利" class="{% if it.verdict != '不利' %}secondary-button{% endif %}">不利</button>
+                <button type="submit" name="verdict" value="力負け" class="{% if it.verdict != '力負け' %}secondary-button{% endif %}">力負け</button>
+                {% if it.verdict %}<button type="submit" name="verdict" value="" class="secondary-button">取消</button>{% endif %}
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}
