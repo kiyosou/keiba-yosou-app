@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}出走表の取り込み{% endblock %}
+{% block content %}
+<h1>出走表の取り込み</h1>
+<p class="page-nav"><a href="/day-import">← 取り込みの選択に戻る</a> ／ <a href="/day-import/results">結果の取り込みへ</a></p>
+
+{% include "_import_report.html" %}
+
+<div class="card">
+    <p>Claudeが作った出走表ファイル(D/R/H/P の行)を選んでください。レースと出走馬を登録し、過去走をレーティング用に保存します。</p>
+    <p class="muted-text">オッズのファイル(O の行)を選ぶと、登録済みの馬のオッズ・人気・馬体重だけを更新します。
+        結果(F の行)が入っているファイルでも、ここでは結果は読みません。</p>
+    <form action="/day-import/entries" method="post" enctype="multipart/form-data"
+          onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">
+        {% include "_import_files.html" %}
+        <p><label><input type="checkbox" name="overwrite" value="1"> 同じ日・場・レース番号がすでにあれば上書きする</label></p>
+        <p class="muted-text">上書きすると、そのレースの結果・手動の加減点も消えます。上書きしたあとは結果をもう一度取り込んでください。</p>
+        <button type="submit">出走表を取り込む</button>
+    </form>
+</div>
+{% endblock %}

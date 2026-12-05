@@ -2,73 +2,18 @@
 {% block title %}1日分まとめて取り込み{% endblock %}
 {% block content %}
 <h1>1日分まとめて取り込み</h1>
+<p class="muted-text">取り込むものを選んでください。レース当日は「出走表」→(オッズ)→ レース後に「結果」の順です。</p>
 
-{% if groups is not none %}
-{% for g in groups %}
-<div class="card">
-    <h2>{{ g.day_label }} の取り込み結果</h2>
-    {% for r in g.results %}
-    <h3>{{ r.label }}{% if r.race_id %}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> ／ <a href="/rating/race/{{ r.race_id }}">レーティング</a>){% endif %}</h3>
-    <p>{{ r.status }}</p>
-    {% if r.horses %}
-    <table>
-        <thead>
-            <tr><th>馬番</th><th>馬名</th><th>推定脚質</th><th>過去走内容</th><th>計算に使えた走数</th></tr>
-        </thead>
-        <tbody>
-            {% for h in r.horses %}
-            <tr>
-                <td>{{ h.umaban if h.umaban else "-" }}</td>
-                <td>{{ h.name }}</td>
-                <td>{{ h.running_style }}</td>
-                <td>{{ h.score }}</td>
-                <td>{{ h.sample_count }} / {{ h.past_count }}{% if h.sample_count == 0 %}(基準タイムなし→5.0){% endif %}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% endif %}
-    {% endfor %}
+<div class="import-menu">
+    <a class="import-menu-item" href="/day-import/entries">
+        <span class="import-menu-title">出走表</span>
+        <span class="import-menu-sub">レース・出走馬・過去5走を登録します。オッズの更新もここです。</span>
+        <span class="muted-text">ファイル例: nakayama_20261205.txt / odds_20261205_0906.txt</span>
+    </a>
+    <a class="import-menu-item" href="/day-import/results">
+        <span class="import-menu-title">結果</span>
+        <span class="import-menu-sub">登録済みのレースに着順・タイム・人気・馬体重を入れます。学習に使います。</span>
+        <span class="muted-text">ファイル例: 結果_20261205_中山.txt</span>
+    </a>
 </div>
-{% endfor %}
-{% endif %}
-
-{% if error %}
-<p class="empty-message">{{ error }}</p>
-{% endif %}
-{% if errors %}
-<div class="card">
-    <p>読み飛ばした行があります。</p>
-    <ul>
-        {% for e in errors %}<li>{{ e }}</li>{% endfor %}
-    </ul>
-</div>
-{% endif %}
-
-<div class="card">
-    <p>Claudeが作った「D/R/H/P形式」の出走表ファイル(.txt)を選ぶか、中身を下に貼り付けてください。
-        <strong>ファイルは複数まとめて選べます</strong>(Ctrlキーを押しながらクリック)。
-        オッズのファイル(O行)を選ぶと、登録済みの馬のオッズ・人気・馬体重だけを更新します。レースと出走馬をまとめて登録し、過去走内容のスコアを基準タイムから自動で計算します。</p>
-    <p>コース適性と展開は5.0で仮登録されるので、ランキング画面で調整してください。</p>
-    <form action="/day-import" method="post" enctype="multipart/form-data"
-          onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">
-        <p><input type="file" name="uploads" accept=".txt" multiple id="day-files"></p>
-        <ul id="day-file-list" class="muted-text"></ul>
-        <textarea name="raw_text" rows="14" style="width:100%; font-family:inherit; padding:0.6rem; border:1px solid var(--border); border-radius:4px;">{{ raw_text }}</textarea>
-        <p><label><input type="checkbox" name="overwrite" value="1"> 同じ日・場・レース番号がすでにあれば上書きする</label></p>
-        <button type="submit">取り込む</button>
-    </form>
-</div>
-<script>
-    // 選んだファイルの名前を一覧で見せる
-    document.getElementById('day-files').addEventListener('change', function () {
-        const list = document.getElementById('day-file-list');
-        list.innerHTML = '';
-        Array.from(this.files).forEach(function (f) {
-            const li = document.createElement('li');
-            li.textContent = f.name;
-            list.appendChild(li);
-        });
-    });
-</script>
 {% endblock %}

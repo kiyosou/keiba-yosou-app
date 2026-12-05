@@ -1,0 +1,44 @@
+{# 取り込み結果の表示(出走表・結果の画面で共通) #}
+{% if groups is not none %}
+{% for g in groups %}
+<div class="card">
+    <h2>{{ g.day_label }} の取り込み結果</h2>
+    {% for r in g.results %}
+    <h3>{{ r.label }}{% if r.race_id %}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> ／ <a href="/rating/race/{{ r.race_id }}">レーティング</a>){% endif %}</h3>
+    <p>{{ r.status }}</p>
+    {% if r.horses %}
+    <div class="wide-table">
+    <table>
+        <thead>
+            <tr><th>馬番</th><th>馬名</th><th>推定脚質</th><th>過去走内容</th><th>計算に使えた走数</th></tr>
+        </thead>
+        <tbody>
+            {% for h in r.horses %}
+            <tr>
+                <td>{{ h.umaban if h.umaban else "-" }}</td>
+                <td>{{ h.name }}</td>
+                <td>{{ h.running_style }}</td>
+                <td>{{ h.score }}</td>
+                <td>{{ h.sample_count }} / {{ h.past_count }}{% if h.sample_count == 0 %}(基準タイムなし→5.0){% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
+    {% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+
+{% if error %}
+<p class="empty-message">{{ error }}</p>
+{% endif %}
+{% if errors %}
+<div class="card">
+    <p>読み飛ばした行・ファイルがあります。</p>
+    <ul>
+        {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}

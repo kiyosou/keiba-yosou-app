@@ -628,3 +628,13 @@ table th {
 }
 .verdict-form { display: flex; gap: 0.3rem; margin-top: 0.3rem; flex-wrap: wrap; }
 .verdict-form button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+
+/* 取り込みの選択画面 */
+.import-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.import-menu-item {
+    display: flex; flex-direction: column; gap: 0.5rem; padding: 1.4rem;
+    border: 1px solid var(--border); border-radius: 8px; text-decoration: none; color: inherit;
+}
+.import-menu-item:hover { border-color: var(--accent, #3a7bd5); }
+.import-menu-title { font-size: 1.5rem; font-weight: bold; color: var(--accent, #3a7bd5); }
+.import-menu-sub { line-height: 1.6; }
