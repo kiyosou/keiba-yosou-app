@@ -638,3 +638,28 @@ table th {
 .import-menu-item:hover { border-color: var(--accent, #3a7bd5); }
 .import-menu-title { font-size: 1.5rem; font-weight: bold; color: var(--accent, #3a7bd5); }
 .import-menu-sub { line-height: 1.6; }
+
+/* どの画面でも上に出す近道 */
+.quick-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem;
+    margin-bottom: 1.4rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--border);
+}
+.quick-bar a { text-decoration: none; font-weight: 500; }
+.quick-back {
+    padding: 0.35rem 0.9rem; font-size: 0.95rem;
+    background: transparent; color: inherit; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
+}
+.quick-back:hover { border-color: var(--turf, #1F4D3A); }
+
+/* レーティング画面: 前後のレース */
+.race-step { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin: 0.6rem 0 0.8rem; }
+.race-step.bottom { margin-top: 1.6rem; }
+.race-step-btn {
+    padding: 0.55rem 1.1rem; border: 1px solid var(--turf, #1F4D3A); border-radius: 6px;
+    text-decoration: none; font-weight: 700; white-space: nowrap;
+}
+.race-step-btn:hover { background: var(--turf, #1F4D3A); color: #fff; }
+.race-step-list { text-decoration: none; }
+.other-venues { align-items: center; }
+.page-nav.top-nav { margin-top: 0; margin-bottom: 1rem; }
+.top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin-bottom: 1rem; }

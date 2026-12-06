@@ -172,12 +172,23 @@ def rating_race(request: Request, race_id: int):
         # 前後のレースへのリンク
         same_day = session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
                                 .order_by(Race.race_number)).all()
+        idx = [r.id for r in same_day].index(race.id)
+        prev_race = same_day[idx - 1] if idx > 0 else None
+        next_race = same_day[idx + 1] if idx + 1 < len(same_day) else None
+        # 同じ日・同じレース番号の、ほかの競馬場のレース(なければ近い番号)
+        other_venues = []
+        others = session.exec(select(Race).where(Race.date == race.date, Race.venue != race.venue)
+                              .order_by(Race.venue, Race.race_number)).all()
+        for v in sorted({o.venue for o in others}):
+            cands = [o for o in others if o.venue == v]
+            other_venues.append(min(cands, key=lambda o: abs(o.race_number - race.race_number)))
         goings = day_goings(session, race.date, race.venue, upto_race_number=race.race_number)
         odds_time = max((r["live"].updated_at for r in rows if r["live"] and r["live"].updated_at), default="")
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "",
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
         "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,
+        "prev_race": prev_race, "next_race": next_race, "other_venues": other_venues,
     })
 
 
