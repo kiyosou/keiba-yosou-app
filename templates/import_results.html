@@ -4,7 +4,7 @@
 <h1>結果の取り込み</h1>
 <p class="page-nav"><a href="/day-import">← 取り込みの選択に戻る</a> ／ <a href="/day-import/entries">出走表の取り込みへ</a></p>
 
-{% include "_import_report.html" %}
+{% include "import_report.html" %}
 
 <div class="card">
     <p>結果ファイル(F の行)を選んでください。登録済みのレースの各馬に、着順・タイム・人気・馬体重を入れます。</p>
@@ -12,7 +12,7 @@
         出走表(R/H/P の行)も入っているファイルでも、ここでは結果だけを読みます。</p>
     <form action="/day-import/results" method="post" enctype="multipart/form-data"
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">
-        {% include "_import_files.html" %}
+        {% include "import_files.html" %}
         <button type="submit">結果を取り込む</button>
     </form>
 </div>
