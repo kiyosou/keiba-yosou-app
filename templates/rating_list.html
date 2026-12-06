@@ -9,6 +9,8 @@
         点数は<a href="/rating/settings">加減点ルール設定</a>で変えられ、結果がたまったら<a href="/rating/learn">学習</a>で自動調整できます。</p>
 </div>
 
+<p class="muted-text">{% if show_all %}新馬戦・障害戦も表示しています。<a href="/rating">新馬・障害を隠す</a>{% elif n_hidden %}新馬戦・障害戦({{ n_hidden }}レース)は、全頭の能力値が同じで差が付かないので隠しています(学習にも使いません)。<a href="/rating?all=1">表示する</a>{% endif %}</p>
+
 {% if not groups %}
 <p class="empty-message">レースがまだありません。<a href="/day-import">1日分まとめて取り込み</a>から登録してください。</p>
 {% endif %}

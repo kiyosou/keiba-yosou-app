@@ -20,7 +20,7 @@
     <h2>学習に使えるデータ</h2>
     <p>結果のあるレース: <strong>{{ n_races }}</strong> レース ／ 出走馬 <strong>{{ n_samples }}</strong> 頭</p>
     <p class="muted-text">「1日分まとめて取り込み」で登録したレースのうち、結果(結果の取り込み、または結果入力の1〜3着)があるものを使います。
-        5レースから動きますが、点数が安定するのは100レース以上が目安です。</p>
+        新馬戦・障害戦は全頭の能力値が同じで比べる材料が無いので、学習には使いません。5レースから動きますが、点数が安定するのは100レース以上が目安です。</p>
     <form action="/rating/learn" method="post" class="settings-grid"
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='学習しています…';">
         <label>正則化の強さ λ <input type="number" step="0.001" name="lam" value="{{ view.params.lam if view else 0.01 }}"></label>

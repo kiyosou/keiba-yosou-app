@@ -73,6 +73,18 @@ def load_verdicts(session) -> dict:
     return {v.key: v.verdict for v in session.exec(select(RunVerdict)).all()}
 
 
+def unrated_race_ids(session) -> set:
+    """新馬戦・障害戦のレースID。全頭の能力値が同じ(仮)で差が付かないので、
+    レーティング一覧・前後のレース移動・大敗の確認・学習では使わない(データは消さない)。"""
+    infos = {i.race_id: i.condition for i in session.exec(select(RaceInfo)).all()}
+    ids = set()
+    for r in session.exec(select(Race)).all():
+        text = f"{infos.get(r.id, '')} {r.race_name}"
+        if "新馬" in text or "障害" in text or "ジャンプ" in text:
+            ids.add(r.id)
+    return ids
+
+
 def latest_learn(session):
     return session.exec(select(LearnRun).order_by(LearnRun.id.desc())).first()
 
@@ -133,9 +145,12 @@ def finishes_for_race(session, race: Race) -> dict:
 # レース一覧
 # ---------------------------------------------------------------------------
 @router.get("/rating")
-def rating_list(request: Request):
+def rating_list(request: Request, all: int = 0):
     with Session(engine) as session:
         races = session.exec(select(Race).order_by(Race.date.desc(), Race.venue, Race.race_number)).all()
+        hidden = set() if all else unrated_race_ids(session)
+        n_hidden = sum(1 for r in races if r.id in hidden)
+        races = [r for r in races if r.id not in hidden]
         with_data = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
         horse_race = {h.id: h.race_id for h in session.exec(select(Horse)).all()}
         races_with_data = {horse_race.get(hid) for hid in with_data}
@@ -146,7 +161,8 @@ def rating_list(request: Request):
         for g in groups.values():
             g["goings"] = day_goings(session, g["date"], g["venue"])
     return templates.TemplateResponse("rating_list.html", {
-        "request": request, "groups": groups, "going_choices": GOING_CHOICES})
+        "request": request, "groups": groups, "going_choices": GOING_CHOICES,
+        "show_all": bool(all), "n_hidden": n_hidden})
 
 
 # ---------------------------------------------------------------------------
@@ -170,15 +186,16 @@ def rating_race(request: Request, race_id: int):
         for r in rows:
             r["finish"] = finishes.get(r["horse"].name)
         # 前後のレースへのリンク
-        same_day = session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
-                                .order_by(Race.race_number)).all()
+        hidden = unrated_race_ids(session) - {race.id}
+        same_day = [r for r in session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
+                                             .order_by(Race.race_number)).all() if r.id not in hidden]
         idx = [r.id for r in same_day].index(race.id)
         prev_race = same_day[idx - 1] if idx > 0 else None
         next_race = same_day[idx + 1] if idx + 1 < len(same_day) else None
         # 同じ日・同じレース番号の、ほかの競馬場のレース(なければ近い番号)
         other_venues = []
-        others = session.exec(select(Race).where(Race.date == race.date, Race.venue != race.venue)
-                              .order_by(Race.venue, Race.race_number)).all()
+        others = [o for o in session.exec(select(Race).where(Race.date == race.date, Race.venue != race.venue)
+                                          .order_by(Race.venue, Race.race_number)).all() if o.id not in hidden]
         for v in sorted({o.venue for o in others}):
             cands = [o for o in others if o.venue == v]
             other_venues.append(min(cands, key=lambda o: abs(o.race_number - race.race_number)))
@@ -294,8 +311,11 @@ def rating_check(request: Request, date: str = ""):
         standard_table = load_standard_table(session)
         verdicts = load_verdicts(session)
         items = []
+        skip = unrated_race_ids(session)
         for race in session.exec(select(Race).where(Race.date == date)
                                  .order_by(Race.venue, Race.race_number)).all():
+            if race.id in skip:
+                continue
             for row in rate_race(session, race, s, standard_table, verdicts):
                 for p in row["ability"]["perfs"]:
                     if p["loss"] in ("check", "furi", "chikara"):
@@ -365,7 +385,10 @@ def build_dataset(session, s: dict) -> list[dict]:
     data = []
     entry_ids = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
     verdicts = load_verdicts(session)
+    skip = unrated_race_ids(session)
     for race in session.exec(select(Race).order_by(Race.date, Race.race_number)).all():
+        if race.id in skip:
+            continue
         finishes = finishes_for_race(session, race)
         if not finishes:
             continue
