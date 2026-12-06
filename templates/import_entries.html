@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}出走表の取り込み{% endblock %}
+{% block title %}出走表の取り込み
+{% include "import_report.html" %}
+{% endblock %}
 {% block content %}
 <h1>出走表の取り込み</h1>
 <p class="page-nav"><a href="/day-import">← 取り込みの選択に戻る</a> ／ <a href="/day-import/results">結果の取り込みへ</a></p>
-
-{% include "import_report.html" %}
 
 <div class="card">
     <p>Claudeが作った出走表ファイル(D/R/H/P の行)を選んでください。レースと出走馬を登録し、過去走をレーティング用に保存します。</p>
@@ -18,4 +18,6 @@
         <button type="submit">出走表を取り込む</button>
     </form>
 </div>
+
+{% include "import_report.html" %}
 {% endblock %}

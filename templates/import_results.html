@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}結果の取り込み{% endblock %}
+{% block title %}結果の取り込み
+{% include "import_report.html" %}
+{% endblock %}
 {% block content %}
 <h1>結果の取り込み</h1>
 <p class="page-nav"><a href="/day-import">← 取り込みの選択に戻る</a> ／ <a href="/day-import/entries">出走表の取り込みへ</a></p>
-
-{% include "import_report.html" %}
 
 <div class="card">
     <p>結果ファイル(F の行)を選んでください。登録済みのレースの各馬に、着順・タイム・人気・馬体重を入れます。</p>
@@ -16,4 +16,6 @@
         <button type="submit">結果を取り込む</button>
     </form>
 </div>
+
+{% include "import_report.html" %}
 {% endblock %}

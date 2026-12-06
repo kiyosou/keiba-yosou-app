@@ -61,6 +61,14 @@
         </div>
     </aside>
     <div class="main-content">
+        <!-- どの画面でも上に出す近道(戻る・よく使う画面) -->
+        <nav class="quick-bar">
+            <button type="button" class="quick-back" onclick="if (history.length > 1) { history.back(); } else { location.href='/'; }">← 戻る</button>
+            <a href="/day-import">取り込み</a>
+            <a href="/rating">レーティング</a>
+            <a href="/results/list">結果一覧</a>
+            <a href="/rating/check">大敗の確認</a>
+        </nav>
         {% block content %}{% endblock %}
     </div>
 </div>

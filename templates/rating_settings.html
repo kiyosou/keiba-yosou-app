@@ -5,6 +5,7 @@
 {% if saved %}<p class="saved-message">保存しました。</p>{% endif %}
 
 <form action="/rating/settings" method="post">
+<p class="top-actions"><button type="submit">保存する</button> <a href="/rating">レーティングのレース一覧へ</a> ／ <a href="/rating/learn">加減点の学習</a></p>
 <div class="card">
     <h2>クラスの基礎点</h2>
     <p class="muted-text">そのクラスを「平均的な勝ちタイム」で勝ったときの能力値です。基準タイムより速ければプラス、遅ければマイナスされます。</p>

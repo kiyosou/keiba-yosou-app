@@ -4,11 +4,25 @@
 <h1>{{ race.date }} {{ race.venue }}{{ race.race_number }}R {{ race.race_name }}</h1>
 <p class="muted-text">{{ condition }} ／ {{ race.surface }}{{ race.distance }}m ／ 馬場: {{ race.track_condition or "未設定" }}{% if odds_time %} ／ オッズ {{ odds_time }} 取り込み{% endif %}</p>
 
+<div class="race-step">
+    {% if prev_race %}<a class="race-step-btn" href="/rating/race/{{ prev_race.id }}">← {{ prev_race.venue }}{{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}
+    <a class="race-step-list" href="/rating">レース一覧</a>
+    {% if next_race %}<a class="race-step-btn" href="/rating/race/{{ next_race.id }}">{{ next_race.venue }}{{ next_race.race_number }}R →</a>{% else %}<span></span>{% endif %}
+</div>
 <div class="race-nav">
     {% for r in same_day %}
     <a href="/rating/race/{{ r.id }}" class="{% if r.id == race.id %}current{% endif %}">{{ r.race_number }}R</a>
     {% endfor %}
 </div>
+{% if other_venues %}
+<div class="race-nav other-venues">
+    <span class="muted-text">同じ日のほかの場:</span>
+    {% for r in other_venues %}
+    <a href="/rating/race/{{ r.id }}">{{ r.venue }}{{ r.race_number }}R</a>
+    {% endfor %}
+</div>
+{% endif %}
+<p class="page-nav top-nav"><a href="/rating/check?date={{ race.date }}">人気馬の大敗の確認</a> ／ <a href="/rating/settings">加減点ルール設定</a> ／ <a href="/horses/ranking-page/{{ race.id }}">10点満点のランキング</a> ／ <a href="/results/list">結果一覧</a></p>
 
 <div class="card going-card">
     <form action="/rating/day-going" method="post" class="inline-form">
@@ -130,5 +144,9 @@
     </tbody>
 </table>
 </div>
-<p class="page-nav"><a href="/rating">レーティングのレース一覧へ</a> ／ <a href="/rating/check?date={{ race.date }}">人気馬の大敗の確認</a> ／ <a href="/rating/settings">加減点ルール設定</a> ／ <a href="/horses/ranking-page/{{ race.id }}">10点満点のランキング</a></p>
+<div class="race-step bottom">
+    {% if prev_race %}<a class="race-step-btn" href="/rating/race/{{ prev_race.id }}">← {{ prev_race.venue }}{{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}
+    <a class="race-step-list" href="/rating">レース一覧</a>
+    {% if next_race %}<a class="race-step-btn" href="/rating/race/{{ next_race.id }}">{{ next_race.venue }}{{ next_race.race_number }}R →</a>{% else %}<span></span>{% endif %}
+</div>
 {% endblock %}

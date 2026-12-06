@@ -1,10 +1,5 @@
 {% extends "base.html" %}
-{% block title %}加減点の学習{% endblock %}
-{% block content %}
-<h1>加減点の学習</h1>
-{% if error %}<p class="empty-message">{{ error }}</p>{% endif %}
-
-<div class="card">
+{% block title %}加減点の学習<div class="card">
     <h2>しくみ(生体情報工学 第5〜9回)</h2>
     <ul class="plain-list">
         <li>加点方式の合計点 Σwᵢxᵢ は、形式ニューロンの<strong>内部状態 u</strong> と同じ形。</li>
@@ -16,10 +11,15 @@
     </ul>
 </div>
 
+{% endblock %}
+{% block content %}
+<h1>加減点の学習</h1>
+{% if error %}<p class="empty-message">{{ error }}</p>{% endif %}
+
 <div class="card">
     <h2>学習に使えるデータ</h2>
     <p>結果のあるレース: <strong>{{ n_races }}</strong> レース ／ 出走馬 <strong>{{ n_samples }}</strong> 頭</p>
-    <p class="muted-text">「1日分まとめて取り込み」で登録したレースのうち、結果(レース分析の結果貼り付け、または結果入力の1〜3着)があるものを使います。
+    <p class="muted-text">「1日分まとめて取り込み」で登録したレースのうち、結果(結果の取り込み、または結果入力の1〜3着)があるものを使います。
         5レースから動きますが、点数が安定するのは100レース以上が目安です。</p>
     <form action="/rating/learn" method="post" class="settings-grid"
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='学習しています…';">
@@ -91,4 +91,16 @@
     <p class="muted-text loss-history">{{ m.loss_history|join(" → ") }}</p>
 </div>
 {% endif %}
+<div class="card">
+    <h2>しくみ(生体情報工学 第5〜9回)</h2>
+    <ul class="plain-list">
+        <li>加点方式の合計点 Σwᵢxᵢ は、形式ニューロンの<strong>内部状態 u</strong> と同じ形。</li>
+        <li>u をシグモイド関数に通して <strong>p = 3着以内に来る確率</strong> にする(ロジスティック回帰)。</li>
+        <li>損失関数は<strong>交差エントロピー</strong>、過学習を防ぐために<strong>L2正則化</strong>を足す。</li>
+        <li><strong>ミニバッチ勾配降下法＋モーメンタム法</strong>で重みを学習。初期値を5通り試して、損失がいちばん小さいものを使う。</li>
+        <li>学習には古い日付のレースだけを使い、<strong>新しい日付のレースでテスト</strong>する(混同行列・F値)。</li>
+        <li>学習した重みを「能力値何点ぶんか」に直したものが、各ルールの<strong>おすすめの点数</strong>。</li>
+    </ul>
+</div>
+
 {% endblock %}
