@@ -109,3 +109,12 @@ class HorseStable(SQLModel, table=True):
     """出走馬の所属(美浦 = 関東馬 / 栗東 = 関西馬)。"""
     horse_id: int = Field(primary_key=True)
     stable: str = ""
+
+
+class DayBias(SQLModel, table=True):
+    """その日・その競馬場・芝/ダートのトラックバイアスを、自分で決めたときの値。
+    front: +1 = 前がかなり有利 … -1 = 差しがかなり有利 / inner: +1 = 内枠がかなり有利 … -1 = 外枠がかなり有利
+    None は「自動(その日の結果から計算)」。"""
+    key: str = Field(primary_key=True)      # 例: "2026-12-06|中山|芝"
+    front: float | None = None
+    inner: float | None = None

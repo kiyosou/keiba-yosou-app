@@ -55,6 +55,33 @@
         「重」「不良」にすると、道悪の得意・不得意の加減点が効きます。</p>
 </div>
 
+<div class="card bias-card">
+    <h2 class="bias-title">今日のトラックバイアス({{ race.venue }}・{{ bias.group }})</h2>
+    <p><span class="bias-chip">{{ bias.front_label }}{% if bias.front %}({{ "%+.1f"|format(bias.front) }}){% endif %}</span>
+       <span class="bias-chip">{{ bias.inner_label }}{% if bias.inner %}({{ "%+.1f"|format(bias.inner) }}){% endif %}</span>
+       {% if bias.manual_front is not none or bias.manual_inner is not none %}<span class="muted-text">自分で設定した値を使っています</span>{% endif %}</p>
+    {% if bias.n %}
+    <p class="muted-text">このレースより前の{{ bias.n }}レースの1〜3着の4コーナーの位置から計算(自動: 前後 {{ "%+.1f"|format(bias.auto_front) }}・内外 {{ "%+.1f"|format(bias.auto_inner) }})。
+        {% for r in bias.races %}{{ r.label }}[{{ r.pos|join("・") }}番手/{{ r.n }}頭]{% if not loop.last %}、{% endif %}{% endfor %}</p>
+    {% else %}
+    <p class="muted-text">この日・この馬場の結果がまだ取り込まれていないので、自動の計算はまだありません(結果を取り込むと、そのたびに更新されます)。</p>
+    {% endif %}
+    <form action="/rating/day-bias" method="post" class="inline-form">
+        <input type="hidden" name="date" value="{{ race.date }}">
+        <input type="hidden" name="venue" value="{{ race.venue }}">
+        <input type="hidden" name="surface" value="{{ race.surface }}">
+        <input type="hidden" name="back" value="/rating/race/{{ race.id }}">
+        <label>前有利
+            <select name="front">{% for v, t in bias_choices %}<option value="{{ v }}" {% if (bias.manual_front is none and v == "") or (bias.manual_front is not none and v != "" and v|float == bias.manual_front) %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+        </label>
+        <label>内枠有利
+            <select name="inner">{% for v, t in bias_choices %}<option value="{{ v }}" {% if (bias.manual_inner is none and v == "") or (bias.manual_inner is not none and v != "" and v|float == bias.manual_inner) %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+        </label>
+        <button type="submit">設定</button>
+    </form>
+    <p class="muted-text">「逆に」は差し有利・外枠有利のことです。設定はこの日・この競馬場の{{ bias.group }}のレース全部に効きます。</p>
+</div>
+
 <div class="wide-table">
 <table class="rating-table">
     <thead>

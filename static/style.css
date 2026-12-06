@@ -663,3 +663,10 @@ table th {
 .other-venues { align-items: center; }
 .page-nav.top-nav { margin-top: 0; margin-bottom: 1rem; }
 .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin-bottom: 1rem; }
+
+/* 今日のトラックバイアス */
+.bias-title { font-size: 1.1rem; margin: 0 0 0.5rem; }
+.bias-chip {
+    display: inline-block; margin-right: 0.5rem; padding: 0.2rem 0.7rem; border-radius: 999px;
+    background: var(--turf, #1F4D3A); color: #fff; font-weight: 700;
+}

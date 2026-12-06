@@ -108,6 +108,11 @@ DEFAULT_SETTINGS = [
     ("turf_start_outer", "芝スタートのダートで、外枠(7〜8枠)", "rule", 2,
      "福島ダ1150,新潟ダ1200,中山ダ1200,中京ダ1400,京都ダ1400,阪神ダ1400,東京ダ1600,阪神ダ2000",
      "外枠の方が芝を長く走れて、スタートで前に行きやすい"),
+    # --- 当日のトラックバイアス(その日の結果から自動で計算、または自分で設定) ---
+    ("today_front", "今日の馬場(前・後ろ)", "rule", 3, "",
+     "前有利なら逃げ・先行が「強さ(-1〜+1)×この点」上がり、差し・追込が同じだけ下がる。差し有利の日は逆"),
+    ("today_inner", "今日の馬場(内・外)", "rule", 2, "",
+     "内枠有利なら1〜3枠が上がり、6〜8枠が下がる。外枠有利の日は逆"),
     ("kansai_in_kanto", "関東のレースで、関西馬(栗東所属)", "rule", 2, "東京,中山",
      "対象の競馬場はカンマ区切り。所属が入っている出走表だけ"),
 ]
@@ -477,6 +482,18 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
         x["turf_start_outer"] = 1.0
     if style in ("差し", "追込") and _course_in(race, s["long_start_closer"]["text"]):
         x["long_start_closer"] = 1.0
+    bf = race.get("bias_front") or 0.0
+    if bf:
+        if style in ("逃げ", "先行"):
+            x["today_front"] = round(bf, 2)
+        elif style in ("差し", "追込"):
+            x["today_front"] = round(-bf, 2)
+    bi = race.get("bias_inner") or 0.0
+    if bi and waku:
+        if waku <= 3:
+            x["today_inner"] = round(bi, 2)
+        elif waku >= 6:
+            x["today_inner"] = round(-bi, 2)
     kanto = {t.strip() for t in re.split(r"[,、\s]+", s["kansai_in_kanto"]["text"] or "") if t.strip()}
     if entry.get("stable") == "栗東" and venue in kanto:
         x["kansai_in_kanto"] = 1.0
@@ -518,3 +535,52 @@ def model_probability(weights: dict, ability_value: float, feats: dict) -> float
     for k, v in feats.items():
         u += weights.get(k, 0.0) * v
     return 1 / (1 + math.exp(-max(-30, min(30, u))))
+
+
+# ---------------------------------------------------------------------------
+# 当日のトラックバイアス
+# ---------------------------------------------------------------------------
+def track_bias(races: list[dict]) -> dict:
+    """その日のレース結果から、前有利か差し有利か・内枠有利か外枠有利かを計算する。
+    races: [{"label":.., "results": [{"finish": 1, "corner_last": 3, "waku": 2}, ...]}, ...]
+    1〜3着の馬の「4コーナーの位置(先頭0〜最後方1)」と「枠(内0〜外1)」の平均を、真ん中(0.5)と比べる。
+    レース数が少ないうちは弱めに出す(4レースで100%)。"""
+    pos, wk, used = [], [], []
+    for r in races:
+        res = r["results"]
+        n = sum(1 for x in res if x.get("corner_last"))
+        if n < 5:
+            continue
+        top = [x for x in res if x["finish"] and x["finish"] <= 3]
+        p = [(x["corner_last"] - 1) / (n - 1) for x in top if x.get("corner_last")]
+        w = [(x["waku"] - 1) / 7 for x in top if x.get("waku")]
+        if p:
+            pos.append(sum(p) / len(p))
+        if w:
+            wk.append(sum(w) / len(w))
+        used.append({"label": r["label"], "pos": [x.get("corner_last") for x in sorted(top, key=lambda t: t["finish"])], "n": n})
+    if not pos:
+        return {"front": 0.0, "inner": 0.0, "races": used, "n": 0}
+    weight = min(1.0, len(pos) / 4)
+    avg_pos = sum(pos) / len(pos)
+    avg_wk = sum(wk) / len(wk) if wk else 0.5
+    front = max(-1.0, min(1.0, (0.5 - avg_pos) / 0.25)) * weight
+    inner = max(-1.0, min(1.0, (0.5 - avg_wk) / 0.25)) * weight
+    return {"front": round(front, 2), "inner": round(inner, 2), "races": used, "n": len(pos),
+            "avg_pos": round(avg_pos, 2), "avg_waku": round(avg_wk, 2)}
+
+
+def bias_label(v: float, kind: str) -> str:
+    if kind == "front":
+        names = ("差しがかなり有利", "差し有利", "フラット", "前有利", "前がかなり有利")
+    else:
+        names = ("外枠がかなり有利", "外枠有利", "フラット", "内枠有利", "内枠がかなり有利")
+    if v <= -0.6:
+        return names[0]
+    if v <= -0.2:
+        return names[1]
+    if v < 0.2:
+        return names[2]
+    if v < 0.6:
+        return names[3]
+    return names[4]

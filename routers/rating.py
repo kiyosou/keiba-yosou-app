@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Request, Form
@@ -8,7 +9,7 @@ from sqlmodel import Session, select
 from database import engine
 from models import Race, Horse, StandardTime, ActualResult, RaceResult
 from rating_models import (RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun, HorseLive,
-                           PastRunNote, RunVerdict, RaceCourse, HorseStable)
+                           PastRunNote, RunVerdict, RaceCourse, HorseStable, DayBias)
 from templates import templates
 import rating as R
 import learning as L
@@ -96,6 +97,9 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
               "going": race.track_condition, "condition": (info.condition if info and info.condition else race.race_name)}
     rc = session.get(RaceCourse, race.id)
     race_d["inout"] = rc.inout if rc else ""
+    bias = day_bias(session, race)
+    race_d["bias_front"] = bias["front"]
+    race_d["bias_inner"] = bias["inner"]
     horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
     ids = [h.id for h in horses]
     entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(ids))).all()} if ids else {}
@@ -204,18 +208,95 @@ def rating_race(request: Request, race_id: int):
             cands = [o for o in others if o.venue == v]
             other_venues.append(min(cands, key=lambda o: abs(o.race_number - race.race_number)))
         goings = day_goings(session, race.date, race.venue, upto_race_number=race.race_number)
+        bias = day_bias(session, race)
         odds_time = max((r["live"].updated_at for r in rows if r["live"] and r["live"].updated_at), default="")
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "",
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
         "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,
         "prev_race": prev_race, "next_race": next_race, "other_venues": other_venues,
+        "bias": bias, "bias_choices": BIAS_CHOICES,
     })
 
 
 def surface_group(surface: str) -> str:
     """馬場状態は「芝」と「ダート」の2つに分けて持つ(障害は芝のレースとして扱う)。"""
     return "ダート" if (surface or "").startswith("ダ") else "芝"
+
+
+def _corner_last(text: str):
+    nums = [int(x) for x in re.findall(r"\d+", text or "")]
+    return nums[-1] if nums else None
+
+
+def bias_key(date: str, venue: str, surface: str) -> str:
+    return f"{date}|{venue}|{surface_group(surface)}"
+
+
+def day_bias(session, race: Race) -> dict:
+    """このレースより前の、同じ日・同じ競馬場・同じ馬場(芝/ダート)のレース結果からトラックバイアスを出す。
+    自分で設定していれば、そちらを使う。障害戦は使わない。"""
+    group = surface_group(race.surface)
+    manual = session.get(DayBias, bias_key(race.date, race.venue, race.surface))
+    prior = [r for r in session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue,
+                                                        Race.race_number < race.race_number)
+                                     .order_by(Race.race_number)).all()
+             if surface_group(r.surface) == group and "障害" not in (r.race_name or "")]
+    races = []
+    if prior:
+        ids = [r.id for r in prior]
+        results: dict[int, list] = {}
+        for a in session.exec(select(ActualResult).where(ActualResult.race_id.in_(ids))).all():
+            results.setdefault(a.race_id, []).append(a)
+        wakus = {(h.race_id, h.name): h.waku for h in session.exec(select(Horse).where(Horse.race_id.in_(ids))).all()}
+        for r in prior:
+            res = results.get(r.id)
+            if not res:
+                continue
+            races.append({"label": f"{r.race_number}R {r.surface}{r.distance}",
+                          "results": [{"finish": a.finish_position if a.finish_position < 90 else None,
+                                       "corner_last": _corner_last(a.corner_positions),
+                                       "waku": wakus.get((r.id, a.horse_name))} for a in res]})
+    auto = R.track_bias(races)
+    result = dict(auto)
+    result["auto_front"], result["auto_inner"] = auto["front"], auto["inner"]
+    result["manual_front"] = manual.front if manual else None
+    result["manual_inner"] = manual.inner if manual else None
+    if manual and manual.front is not None:
+        result["front"] = manual.front
+    if manual and manual.inner is not None:
+        result["inner"] = manual.inner
+    result["front_label"] = R.bias_label(result["front"], "front")
+    result["inner_label"] = R.bias_label(result["inner"], "inner")
+    result["group"] = group
+    return result
+
+
+BIAS_CHOICES = [("", "自動"), ("1", "かなり"), ("0.5", "やや"), ("0", "フラット"), ("-0.5", "逆にやや"), ("-1", "逆にかなり")]
+
+
+@router.post("/rating/day-bias")
+def rating_set_day_bias(date: str = Form(...), venue: str = Form(...), surface: str = Form(...),
+                        front: str = Form(""), inner: str = Form(""), back: str = Form("/rating")):
+    """トラックバイアスを自分で決める(空なら自動に戻す)。"""
+    def num(v):
+        try:
+            return max(-1.0, min(1.0, float(v)))
+        except ValueError:
+            return None
+    with Session(engine) as session:
+        key = bias_key(date, venue, surface)
+        row = session.get(DayBias, key) or DayBias(key=key)
+        row.front, row.inner = num(front), num(inner)
+        if row.front is None and row.inner is None:
+            if session.get(DayBias, key):
+                session.delete(row)
+        else:
+            session.add(row)
+        session.commit()
+    if not back.startswith("/rating"):
+        back = "/rating"
+    return RedirectResponse(back, status_code=303)
 
 
 def day_goings(session, date: str, venue: str, upto_race_number: int | None = None) -> dict:
