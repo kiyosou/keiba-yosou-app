@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from database import engine
 from models import Race, Horse, StandardTime, ActualResult, RaceResult
 from rating_models import (RaceInfo, HorseEntry, PastRun, RatingSetting, RatingManual, LearnRun, HorseLive,
-                           PastRunNote, RunVerdict)
+                           PastRunNote, RunVerdict, RaceCourse, HorseStable)
 from templates import templates
 import rating as R
 import learning as L
@@ -94,6 +94,8 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     info = session.get(RaceInfo, race.id)
     race_d = {"date": race.date, "venue": race.venue, "surface": race.surface, "distance": race.distance,
               "going": race.track_condition, "condition": (info.condition if info and info.condition else race.race_name)}
+    rc = session.get(RaceCourse, race.id)
+    race_d["inout"] = rc.inout if rc else ""
     horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
     ids = [h.id for h in horses]
     entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(ids))).all()} if ids else {}
@@ -110,13 +112,15 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
                             verdicts.get(verdict_key(names[r.horse_id], r.date), "")))
     manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(ids))).all()} if ids else {}
     lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(ids))).all()} if ids else {}
+    stables = {x.horse_id: x.stable for x in session.exec(select(HorseStable).where(HorseStable.horse_id.in_(ids))).all()} if ids else {}
     styles = [h.running_style for h in horses]
 
     rows = []
     for h in horses:
         e = entries.get(h.id)
         entry = {"sex_age": e.sex_age if e else "", "weight": e.weight if e else None,
-                 "jockey": e.jockey if e else "", "running_style": h.running_style}
+                 "jockey": e.jockey if e else "", "running_style": h.running_style,
+                 "waku": h.waku, "stable": stables.get(h.id, "")}
         m = manuals.get(h.id)
         result = R.rate_horse(entry, runs_by_horse.get(h.id, []), race_d, styles, standard_table, s,
                               manual=m.points if m else 0.0)

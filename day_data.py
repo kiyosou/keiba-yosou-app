@@ -2,8 +2,8 @@
 
 テキストの書き方:
     D|日付|競馬場
-    R|レース番号|レース名|クラス条件|芝/ダート|距離|馬場(結果のファイルだけ。無くてもよい)
-    H|枠|馬番|馬名|性齢|斤量|騎手
+    R|レース番号|レース名|クラス条件|芝/ダート|距離|馬場|内回り/外回り(内・外・空)(結果のファイルだけ。無くてもよい)
+    H|枠|馬番|馬名|性齢|斤量|騎手|所属(美浦・栗東)
     P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F|騎手|斤量|人気  (騎手・斤量・人気は無くてもよい)
     O|レース番号|馬番|単勝オッズ|人気|馬体重|増減  (オッズの更新用。R/H行が無いファイルでもよい)
     F|レース番号|馬番|着順|タイム|通過順|上がり3F|人気|馬体重|増減  (レース結果。学習に使う)
@@ -63,7 +63,7 @@ def parse_day_text(text: str) -> dict:
             day["venue"] = cols[2] if len(cols) > 2 else ""
 
         elif kind == "R":
-            cols += [""] * (7 - len(cols))
+            cols += [""] * (8 - len(cols))
             race = {
                 "number": _to_int(cols[1]),
                 "name": cols[2],
@@ -71,6 +71,7 @@ def parse_day_text(text: str) -> dict:
                 "surface": _normalize_surface(cols[4]),
                 "distance": _to_int(cols[5]),
                 "going": cols[6] if cols[6] in ("良", "稍重", "重", "不良") else "",
+                "inout": cols[7] if cols[7] in ("内", "外") else "",
                 "horses": [],
             }
             if race["number"] is None or race["distance"] is None:
@@ -82,7 +83,7 @@ def parse_day_text(text: str) -> dict:
             if race is None:
                 day["errors"].append(f"{line_no}行目: R行より前に馬が書かれています")
                 continue
-            cols += [""] * (7 - len(cols))
+            cols += [""] * (8 - len(cols))
             horse = {
                 "waku": _to_int(cols[1]),
                 "umaban": _to_int(cols[2]),
@@ -91,6 +92,7 @@ def parse_day_text(text: str) -> dict:
                 "weight": cols[5],
                 "weight_value": _to_float(cols[5]),
                 "jockey": re.sub(r"^[▲△☆★◇]", "", cols[6]),
+                "stable": cols[7] if cols[7] in ("美浦", "栗東") else "",
                 "past_races": [],
             }
             if not horse["name"]:

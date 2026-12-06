@@ -97,3 +97,15 @@ class RunVerdict(SQLModel, table=True):
     key: str = Field(primary_key=True)      # 例: "ローシャムパーク|2025-06-15"
     verdict: str = ""                       # 不利 / 力負け
     note: str = ""
+
+
+class RaceCourse(SQLModel, table=True):
+    """レースの内回り・外回り(「内」「外」、分かれていない競馬場は空)。"""
+    race_id: int = Field(primary_key=True)
+    inout: str = ""
+
+
+class HorseStable(SQLModel, table=True):
+    """出走馬の所属(美浦 = 関東馬 / 栗東 = 関西馬)。"""
+    horse_id: int = Field(primary_key=True)
+    stable: str = ""

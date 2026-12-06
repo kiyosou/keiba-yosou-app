@@ -12,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from sqlmodel import select, delete
 
 from models import Race, Horse
-from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual, HorseLive, PastRunNote
+from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual, HorseLive, PastRunNote, RaceCourse, HorseStable
 from templates import templates
 from parsing import age_category_from_sex_age, infer_class
 from day_data import guess_running_style, scorable_past_races
@@ -139,6 +139,7 @@ def _save_past_runs(session, horse_id: int, h: dict):
     entry.weight = h.get("weight_value")
     entry.jockey = h["jockey"]
     session.add(entry)
+    _save_stable(session, horse_id, h)
     for idx, pr in enumerate(h["past_races"]):
         session.add(PastRun(
             horse_id=horse_id, run_index=idx, date=pr["date"], venue=pr["venue"],
@@ -152,6 +153,13 @@ def _save_past_runs(session, horse_id: int, h: dict):
             session.add(PastRunNote(horse_id=horse_id, run_index=idx, popularity=pr["popularity"]))
 
 
+def _save_stable(session, horse_id: int, h: dict):
+    if h.get("stable"):
+        row = session.get(HorseStable, horse_id) or HorseStable(horse_id=horse_id)
+        row.stable = h["stable"]
+        session.add(row)
+
+
 def _delete_horse_data(session, horse_ids: list[int], whole: bool):
     """過去走(と whole なら馬そのものと当日の情報)をまとめて消す。1頭ずつ消すより速い。"""
     if not horse_ids:
@@ -159,7 +167,7 @@ def _delete_horse_data(session, horse_ids: list[int], whole: bool):
     session.exec(delete(PastRun).where(PastRun.horse_id.in_(horse_ids)))
     session.exec(delete(PastRunNote).where(PastRunNote.horse_id.in_(horse_ids)))
     if whole:
-        for model in (HorseEntry, RatingManual, HorseLive):
+        for model in (HorseEntry, RatingManual, HorseLive, HorseStable):
             session.exec(delete(model).where(model.horse_id.in_(horse_ids)))
         session.exec(delete(Horse).where(Horse.id.in_(horse_ids)))
 
@@ -226,6 +234,10 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
         info = session.get(RaceInfo, race.id) or RaceInfo(race_id=race.id)
         info.condition = r["condition"]
         session.add(info)
+        if r.get("inout"):
+            rc = session.get(RaceCourse, race.id) or RaceCourse(race_id=race.id)
+            rc.inout = r["inout"]
+            session.add(rc)
 
         # 登録済みの馬の過去走を、まとめて1回で読んでおく(1頭ずつ読むと遅い)
         old_runs: dict[int, list] = {}
@@ -256,6 +268,7 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 same_runs = _db_signature(old_runs.get(horse.id, []), old_pops.get(horse.id, {})) == _run_signature(h["past_races"])
                 same_info = (horse.waku == h["waku"] and horse.umaban == h["umaban"] and horse.memo_tag == memo)
                 if same_runs and same_info:
+                    _save_stable(session, horse.id, h)
                     counts["same"] += 1
                     job["done_horses"] += 1
                     continue
@@ -271,6 +284,7 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                     entry = session.get(HorseEntry, horse.id) or HorseEntry(horse_id=horse.id)
                     entry.sex_age, entry.weight, entry.jockey = h["sex_age"], h.get("weight_value"), h["jockey"]
                     session.add(entry)
+                    _save_stable(session, horse.id, h)
                 counts["changed"] += 1
             else:
                 horse = Horse(

@@ -89,6 +89,27 @@ DEFAULT_SETTINGS = [
     ("solo_front", "逃げ馬が自分だけ(単騎逃げ)", "rule", 4, "", "脚質はランキング画面の脚質を使う"),
     ("front_crowd", "逃げ馬3頭以上で、自分が逃げ・先行", "rule", -2, "", "ハイペースで前が苦しくなる"),
     ("closer_benefit", "逃げ馬3頭以上で、自分が差し・追込", "rule", 2, "", ""),
+    ("front_course", "前が有利な競馬場で、逃げ・先行", "rule", 2, "中山",
+     "競馬場はカンマ区切り。「中山」なら芝もダートも、「中山芝」「中山ダ」なら片方だけ"),
+    # --- コースの特徴 ---
+    ("same_turn_good", "今回と同じ回り(右/左)で3着以内あり", "rule", 2, "", "右回り: 札幌・函館・福島・中山・京都・阪神・小倉 / 左回り: 東京・新潟・中京"),
+    ("first_turn", "今回の回り(右/左)を初めて走る", "rule", -2, "", "JRAの平地を2走以上している馬だけ"),
+    ("turn_biased", "3着以内が反対の回りに集中している", "rule", -2, "", "3着以内が2回以上あって、全部が今回と反対の回り"),
+    ("flat_to_slope", "今回は急坂のコースで、3着以内が平坦コースだけ", "rule", -2, "", "急坂: 中山・阪神・中京・東京 / 平坦: それ以外"),
+    ("local_only", "今回メイン4場で、ローカルでしか走れていない", "rule", -2, "",
+     "直近の走りでメイン4場(東京・中山・阪神・京都)の3着以内が無く、走りの半分以上がローカル"),
+    ("inner_turn_front", "内回りのレースで、逃げ・先行", "rule", 1, "", "出走表に内回り・外回りが入っているレースだけ"),
+    ("outer_turn_closer", "外回りのレースで、差し", "rule", 1, "", ""),
+    ("short_corner_inner", "1コーナーまでが短いコースで、内枠(1〜2枠)", "rule", 2,
+     "東京芝2000,東京芝1800,中山芝1800,中山芝2500,小倉芝1800,札幌芝1500",
+     "コースは「競馬場+芝/ダ+距離」をカンマ区切り。Claudeの案なので、違うと思ったら直してください"),
+    ("long_start_closer", "スタートが100m延びたコースで、差し・追込", "rule", 2,
+     "中京ダ1900,中京芝2200,阪神芝2200,阪神芝2600", "長い方の距離のコース。差し・追込が決まりやすい"),
+    ("turf_start_outer", "芝スタートのダートで、外枠(7〜8枠)", "rule", 2,
+     "福島ダ1150,新潟ダ1200,中山ダ1200,中京ダ1400,京都ダ1400,阪神ダ1400,東京ダ1600,阪神ダ2000",
+     "外枠の方が芝を長く走れて、スタートで前に行きやすい"),
+    ("kansai_in_kanto", "関東のレースで、関西馬(栗東所属)", "rule", 2, "東京,中山",
+     "対象の競馬場はカンマ区切り。所属が入っている出走表だけ"),
 ]
 
 RULE_KEYS = [s[0] for s in DEFAULT_SETTINGS if s[2] == "rule"]
@@ -328,6 +349,43 @@ def _norm_name(name: str) -> str:
     return unicodedata.normalize("NFKC", name or "").replace(" ", "").lstrip("▲△☆★◇")
 
 
+RIGHT_TURN = {"札幌", "函館", "福島", "中山", "京都", "阪神", "小倉"}
+LEFT_TURN = {"東京", "新潟", "中京"}
+SLOPE_VENUES = {"中山", "阪神", "中京", "東京"}
+MAIN_VENUES = {"東京", "中山", "阪神", "京都"}
+
+
+def turn_of(venue: str) -> str:
+    return "右" if venue in RIGHT_TURN else ("左" if venue in LEFT_TURN else "")
+
+
+def _course_key(venue: str, surface: str, distance) -> str:
+    """「中山ダ1200」「東京芝2000」の形にする(設定のコース一覧と比べる用)。"""
+    sf = "ダ" if (surface or "").startswith("ダ") else "芝"
+    return f"{venue}{sf}{distance}"
+
+
+def _course_in(race: dict, text: str) -> bool:
+    key = _course_key(race.get("venue", ""), race.get("surface", ""), race.get("distance"))
+    items = {unicodedata.normalize("NFKC", t).strip().replace("ダート", "ダ").replace("m", "")
+             for t in re.split(r"[,、\s]+", text or "") if t.strip()}
+    return key in items
+
+
+def _is_front_course(race: dict, s: dict) -> bool:
+    """「前が有利な競馬場」に今回のレースが当てはまるか。設定の例: 中山 / 中山芝 / 中山ダ"""
+    venue = race.get("venue", "")
+    is_dirt = (race.get("surface") or "").startswith("ダ")
+    for item in re.split(r"[,、\s]+", s["front_course"]["text"] or ""):
+        item = unicodedata.normalize("NFKC", item).strip()
+        if not item or not item.startswith(venue) or not venue:
+            continue
+        rest = item[len(venue):]
+        if rest == "" or (rest.startswith("ダ") and is_dirt) or (rest.startswith("芝") and not is_dirt):
+            return True
+    return False
+
+
 def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[str], s: dict) -> dict:
     """ルールのキー → 当てはまる度合い(0/1 か、斤量差のような数)。"""
     x = {k: 0.0 for k in RULE_KEYS}
@@ -384,6 +442,44 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
         x["weight_diff"] = max(0.0, float(entry["weight"]) - float(runs[0]["weight"]))
 
     style = entry.get("running_style", "")
+    if style in ("逃げ", "先行") and _is_front_course(race, s):
+        x["front_course"] = 1.0
+
+    # --- コースの特徴 ---
+    venue = race.get("venue", "")
+    turn = turn_of(venue)
+    good = [r for r in flat if top3(r)]
+    if turn:
+        turns_run = {turn_of(r.get("venue", "")) for r in flat}
+        if any(turn_of(r.get("venue", "")) == turn for r in good):
+            x["same_turn_good"] = 1.0
+        if len(flat) >= 2 and turn not in turns_run:
+            x["first_turn"] = 1.0
+        if len(good) >= 2 and all(turn_of(r.get("venue", "")) not in ("", turn) for r in good):
+            x["turn_biased"] = 1.0
+    if venue in SLOPE_VENUES and good and all(r.get("venue") not in SLOPE_VENUES for r in good):
+        x["flat_to_slope"] = 1.0
+    if venue in MAIN_VENUES and flat:
+        recent = flat[:len(recent_weights(s))]
+        main_good = any(top3(r) and r.get("venue") in MAIN_VENUES for r in recent)
+        n_local = sum(1 for r in recent if r.get("venue") not in MAIN_VENUES)
+        if not main_good and n_local * 2 >= len(recent):
+            x["local_only"] = 1.0
+    inout = race.get("inout", "")
+    if inout == "内" and style in ("逃げ", "先行"):
+        x["inner_turn_front"] = 1.0
+    if inout == "外" and style == "差し":
+        x["outer_turn_closer"] = 1.0
+    waku = entry.get("waku") or 0
+    if waku and waku <= 2 and _course_in(race, s["short_corner_inner"]["text"]):
+        x["short_corner_inner"] = 1.0
+    if waku >= 7 and _course_in(race, s["turf_start_outer"]["text"]):
+        x["turf_start_outer"] = 1.0
+    if style in ("差し", "追込") and _course_in(race, s["long_start_closer"]["text"]):
+        x["long_start_closer"] = 1.0
+    kanto = {t.strip() for t in re.split(r"[,、\s]+", s["kansai_in_kanto"]["text"] or "") if t.strip()}
+    if entry.get("stable") == "栗東" and venue in kanto:
+        x["kansai_in_kanto"] = 1.0
     n_front = sum(1 for st in field_styles if st == "逃げ")
     if style == "逃げ" and n_front == 1:
         x["solo_front"] = 1.0

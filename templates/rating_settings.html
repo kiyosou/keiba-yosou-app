@@ -31,6 +31,8 @@
             <td class="wrap-cell">{{ it.label }}{% if it.note %}<br><span class="muted-text">{{ it.note }}</span>{% endif %}
                 {% if it.key == "jockey_top" %}
                 <textarea name="text_{{ it.key }}" rows="3" class="settings-textarea">{{ it.text }}</textarea>
+                {% elif it.key in ("front_course", "short_corner_inner", "long_start_closer", "turf_start_outer", "kansai_in_kanto") %}
+                <br><input type="text" name="text_{{ it.key }}" value="{{ it.text }}" class="settings-textarea">
                 {% endif %}
             </td>
             <td><input type="number" step="0.5" name="value_{{ it.key }}" value="{{ it.value }}" class="small-input"></td>
