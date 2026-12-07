@@ -118,3 +118,37 @@ class DayBias(SQLModel, table=True):
     key: str = Field(primary_key=True)      # 例: "2026-12-06|中山|芝"
     front: float | None = None
     inner: float | None = None
+
+
+# ---------------------------------------------------------------------------
+# 馬の台帳(同じ馬を何度も登録しないための仕組み)
+# ---------------------------------------------------------------------------
+class HorseMaster(SQLModel, table=True):
+    """馬1頭につき1行。レースごとの出走馬(Horse)とは馬名でつながる。"""
+    name: str = Field(primary_key=True)
+    stable: str = ""            # 美浦 / 栗東
+    sex_age: str = ""           # 最後に出走したときの性齢
+    updated_at: str = ""
+
+
+class RunRecord(SQLModel, table=True):
+    """1頭の1走につき1行(馬名 + 日付 で1つ)。
+    出走表の過去走と、取り込んだ結果の両方から作る。すでにある走りは追加しない。"""
+    id: int | None = Field(default=None, primary_key=True)
+    horse_name: str = Field(index=True)
+    date: str = Field(index=True)
+    venue: str = ""
+    class_text: str = ""
+    finish: str = ""
+    field_size: str = ""
+    surface: str = ""          # 芝 / ダート / 空
+    distance: int | None = None
+    going: str = ""
+    time_str: str = ""
+    time_seconds: float = 0.0
+    corners: str = ""
+    final_3f: str = ""
+    jockey: str = ""
+    weight: float | None = None
+    popularity: int | None = None
+    source: str = ""           # 出走表 / 結果

@@ -9,12 +9,22 @@ from fastapi import APIRouter, Request, Form, UploadFile, File
 from fastapi.responses import RedirectResponse
 from sqlmodel import select
 
+import re
+
 from models import Race, Horse, ActualResult
-from rating_models import HorseLive
+from rating_models import HorseLive, RaceInfo, HorseEntry
+from run_store import existing_runs, record_result
+
 from templates import templates
 from import_common import read_sources, parse_sources, start_job
 
 router = APIRouter()
+
+def _time_seconds(text: str) -> float:
+    m = re.match(r"(?:(\d+):)?(\d+)\.(\d)", text or "")
+    if not m:
+        return 0.0
+    return int(m.group(1) or 0) * 60 + int(m.group(2)) + int(m.group(3)) / 10
 
 
 def _render(request: Request, **context):
@@ -64,6 +74,12 @@ def _save_finishes(session, job: dict, group: dict, day: dict):
         for h in session.exec(select(Horse).where(Horse.race_id == race.id)).all():
             if h.umaban:
                 horses[(race.race_number, h.umaban)] = h
+    # 走りの記録(台帳)に足すための情報を、まとめて読んでおく
+    infos = {i.race_id: i.condition for i in session.exec(
+        select(RaceInfo).where(RaceInfo.race_id.in_([r.id for r in races.values()] or [-1]))).all()}
+    entries = {e.horse_id: e for e in session.exec(
+        select(HorseEntry).where(HorseEntry.horse_id.in_([h.id for h in horses.values()] or [-1]))).all()}
+    known = existing_runs(session, [h.name for h in horses.values()])
     by_race: dict[int, list] = {}
     for f in day["finishes"]:
         by_race.setdefault(f["race"], []).append(f)
@@ -98,6 +114,10 @@ def _save_finishes(session, job: dict, group: dict, day: dict):
                 live.body_weight = f["body_weight"]
                 live.body_weight_diff = f["body_weight_diff"]
             session.add(live)
+            e = entries.get(h.id)
+            record_result(session, race, h.name, f["finish"], len(items), f["time"], _time_seconds(f["time"]),
+                          f["corners"], f["final_3f"], f["popularity"], e.jockey if e else "",
+                          e.weight if e else None, infos.get(race.id) or race.race_name, known)
             saved += 1
     session.commit()
     status = f"{found}レース・{saved}頭の結果を保存しました"

@@ -1,72 +1,26 @@
 {% extends "base.html" %}
-{% block title %}{{ date }}のレース一覧{% endblock %}
+{% block title %}{{ date }} {{ venue }}のレース一覧{% endblock %}
 {% block content %}
-<h1>{{ date }} のレース一覧</h1>
-<p class="page-nav"><a href="/races">日付一覧に戻る</a></p>
+<h1>{{ date }} {{ venue }}</h1>
+<p class="page-nav">
+    <a href="/races">日付一覧に戻る</a>
+    {% if prev_date %} ／ <a href="/races/{{ prev_date }}?venue={{ venue }}">← {{ prev_date }}</a>{% endif %}
+    {% if next_date %} ／ <a href="/races/{{ next_date }}?venue={{ venue }}">{{ next_date }} →</a>{% endif %}
+</p>
 
-{% for venue, bias in venue_bias.items() %}
-<div class="card">
-    <h2>{{ venue }} のトラックバイアス</h2>
-    <form action="/races/{{ date }}/bias/{{ venue }}" method="post" class="form-grid">
-        <label class="full">芝のバイアス
-            <input type="text" name="turf_bias" value="{{ bias.turf_bias }}" placeholder="例: 内枠有利、先行有利">
-        </label>
-        <label class="full">ダートのバイアス
-            <input type="text" name="dirt_bias" value="{{ bias.dirt_bias }}" placeholder="例: 外枠有利、差し有利">
-        </label>
-        <div class="full">
-            <button type="submit">保存する</button>
-        </div>
-    </form>
-</div>
-{% endfor %}
-
-<div class="card">
-    <form method="get" class="form-grid">
-        <label>競馬場
-            <select name="venue">
-                <option value="">すべて</option>
-                {% for v in venues %}
-                <option value="{{ v }}" {% if v == selected_venue %}selected{% endif %}>{{ v }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>馬場
-            <select name="surface">
-                <option value="">すべて</option>
-                {% for s in surfaces %}
-                <option value="{{ s }}" {% if s == selected_surface %}selected{% endif %}>{{ s }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>距離(下限)
-            <select name="min_distance">
-                <option value="">指定なし</option>
-                {% for d in distances %}
-                <option value="{{ d }}" {% if d|string == selected_min %}selected{% endif %}>{{ d }}m</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>距離(上限)
-            <select name="max_distance">
-                <option value="">指定なし</option>
-                {% for d in distances %}
-                <option value="{{ d }}" {% if d|string == selected_max %}selected{% endif %}>{{ d }}m</option>
-                {% endfor %}
-            </select>
-        </label>
-        <div class="full">
-            <button type="submit">絞り込む</button>
-        </div>
-    </form>
+<div class="venue-tabs">
+    {% for v in day_venues %}
+    <a href="/races/{{ date }}?venue={{ v }}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
+    {% endfor %}
 </div>
 
 {% if races %}
 <ul class="race-list">
 {% for race in races %}
     <li>
-        <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ selected_venue }}&surface={{ selected_surface }}&min_distance={{ selected_min }}&max_distance={{ selected_max }}">{{ race.label }}</a>
+        <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{{ race.label }}</a>
         <span class="item-actions">
+            <a href="/rating/race/{{ race.id }}">レーティング</a>
             <a href="/races/{{ race.id }}/edit">編集</a>
             <form action="/races/{{ race.id }}/delete" method="post" onsubmit="return confirm('このレースと、紐づく馬・結果データも全て削除されます。よろしいですか？');">
                 <button type="submit">削除</button>
@@ -77,5 +31,23 @@
 </ul>
 {% else %}
 <p class="empty-message">該当するレースがありません。</p>
+{% endif %}
+
+{% if venue %}
+<details class="card bias-memo">
+    <summary>{{ venue }} のトラックバイアスのメモ{% if venue_bias.turf_bias or venue_bias.dirt_bias %}(芝: {{ venue_bias.turf_bias or "-" }} ／ ダート: {{ venue_bias.dirt_bias or "-" }}){% endif %}</summary>
+    <form action="/races/{{ date }}/bias/{{ venue }}" method="post" class="form-grid">
+        <label class="full">芝のバイアス
+            <input type="text" name="turf_bias" value="{{ venue_bias.turf_bias }}" placeholder="例: 内枠有利、先行有利">
+        </label>
+        <label class="full">ダートのバイアス
+            <input type="text" name="dirt_bias" value="{{ venue_bias.dirt_bias }}" placeholder="例: 外枠有利、差し有利">
+        </label>
+        <div class="full">
+            <button type="submit">保存する</button>
+        </div>
+    </form>
+    <p class="muted-text">レーティングでは、この日の結果から自動でバイアスを計算しています(レーティングのレース画面に表示)。ここは自分用のメモです。</p>
+</details>
 {% endif %}
 {% endblock %}

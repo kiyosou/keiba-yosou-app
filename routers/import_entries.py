@@ -13,6 +13,7 @@ from sqlmodel import select, delete
 
 from models import Race, Horse
 from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual, HorseLive, PastRunNote, RaceCourse, HorseStable
+from run_store import existing_runs, upsert_runs, save_master
 from templates import templates
 from parsing import age_category_from_sex_age, infer_class
 from day_data import guess_running_style, scorable_past_races
@@ -121,36 +122,14 @@ def _update_odds(session, job: dict, group: dict, day: dict):
     group["results"].append({"race_id": None, "label": "オッズ・人気・馬体重", "status": status, "horses": []})
 
 
-def _run_signature(past_races: list[dict]) -> list[tuple]:
-    """過去走が変わったかどうかを比べるための「指紋」(日付・場・着順・時計・人気・クラス)。"""
-    return [(p["date"], p["venue"], str(p["finish"]), p["time"] if "time" in p else p.get("time_str", ""),
-             p.get("popularity"), p["race_class_text"] if "race_class_text" in p else p.get("class_text", ""))
-            for p in past_races]
-
-
-def _db_signature(runs: list, pops: dict) -> list[tuple]:
-    return [(r.date, r.venue, str(r.finish), r.time_str, pops.get(r.run_index), r.class_text) for r in runs]
-
-
-def _save_past_runs(session, horse_id: int, h: dict):
-    """出走馬の当日の情報(性齢・斤量・騎手)と過去走を保存する。"""
+def _save_entry(session, horse_id: int, h: dict):
+    """出走馬の当日の情報(性齢・斤量・騎手・所属)を保存する。過去走は台帳(RunRecord)に入れる。"""
     entry = session.get(HorseEntry, horse_id) or HorseEntry(horse_id=horse_id)
     entry.sex_age = h["sex_age"]
     entry.weight = h.get("weight_value")
     entry.jockey = h["jockey"]
     session.add(entry)
     _save_stable(session, horse_id, h)
-    for idx, pr in enumerate(h["past_races"]):
-        session.add(PastRun(
-            horse_id=horse_id, run_index=idx, date=pr["date"], venue=pr["venue"],
-            class_text=pr["race_class_text"], finish=pr["finish"],
-            field_size=pr["field_size"], surface=pr["surface"] or "",
-            distance=pr["distance"], going=pr["going"], time_str=pr["time"],
-            time_seconds=pr["time_seconds"], corners=pr["corners"],
-            final_3f=pr["final_3f"], jockey=pr.get("jockey", ""), weight=pr.get("weight"),
-        ))
-        if pr.get("popularity"):
-            session.add(PastRunNote(horse_id=horse_id, run_index=idx, popularity=pr["popularity"]))
 
 
 def _save_stable(session, horse_id: int, h: dict):
@@ -161,7 +140,8 @@ def _save_stable(session, horse_id: int, h: dict):
 
 
 def _delete_horse_data(session, horse_ids: list[int], whole: bool):
-    """過去走(と whole なら馬そのものと当日の情報)をまとめて消す。1頭ずつ消すより速い。"""
+    """前の仕組みの過去走のコピー(と whole なら馬そのものと当日の情報)をまとめて消す。
+    走りの記録(RunRecord)は馬名で持っているので消さない。"""
     if not horse_ids:
         return
     session.exec(delete(PastRun).where(PastRun.horse_id.in_(horse_ids)))
@@ -239,18 +219,10 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
             rc.inout = r["inout"]
             session.add(rc)
 
-        # 登録済みの馬の過去走を、まとめて1回で読んでおく(1頭ずつ読むと遅い)
-        old_runs: dict[int, list] = {}
-        old_pops: dict[int, dict] = {}
-        if old_horses:
-            ids = [h.id for h in old_horses.values()]
-            for pr in session.exec(select(PastRun).where(PastRun.horse_id.in_(ids)).order_by(PastRun.run_index)).all():
-                old_runs.setdefault(pr.horse_id, []).append(pr)
-            for n in session.exec(select(PastRunNote).where(PastRunNote.horse_id.in_(ids))).all():
-                old_pops.setdefault(n.horse_id, {})[n.run_index] = n.popularity
+        # この レースの馬の「走りの記録」を、まとめて1回で読んでおく(1頭ずつ読むと遅い)
+        known = existing_runs(session, [h["name"] for h in r["horses"]])
 
-        counts = {"same": 0, "changed": 0, "added": 0, "removed": 0}
-        changed_ids = []
+        counts = {"same": 0, "changed": 0, "added": 0, "removed": 0, "new_runs": 0}
         horse_rows = []
         seen = set()
         for h in r["horses"]:
@@ -263,11 +235,15 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
             memo = " ".join(memo_parts)
             seen.add(h["name"])
 
+            # 馬の台帳と走りの記録(まだ無い走りだけ足す)
+            save_master(session, h["name"], h.get("stable", ""), h["sex_age"])
+            new_runs = upsert_runs(session, h["name"], h["past_races"], known)
+            counts["new_runs"] += new_runs
+
             horse = old_horses.get(h["name"])
             if horse:
-                same_runs = _db_signature(old_runs.get(horse.id, []), old_pops.get(horse.id, {})) == _run_signature(h["past_races"])
                 same_info = (horse.waku == h["waku"] and horse.umaban == h["umaban"] and horse.memo_tag == memo)
-                if same_runs and same_info:
+                if same_info and new_runs == 0:
                     _save_stable(session, horse.id, h)
                     counts["same"] += 1
                     job["done_horses"] += 1
@@ -276,15 +252,6 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 horse.running_style = running_style
                 horse.past_performance_score = score_info["score"]
                 session.add(horse)
-                if not same_runs:
-                    changed_ids.append(horse.id)
-                    pending = (horse.id, h)
-                else:
-                    pending = None
-                    entry = session.get(HorseEntry, horse.id) or HorseEntry(horse_id=horse.id)
-                    entry.sex_age, entry.weight, entry.jockey = h["sex_age"], h.get("weight_value"), h["jockey"]
-                    session.add(entry)
-                    _save_stable(session, horse.id, h)
                 counts["changed"] += 1
             else:
                 horse = Horse(
@@ -300,11 +267,9 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 )
                 session.add(horse)
                 session.flush()   # horse.id を確定させる
-                pending = (horse.id, h)
                 counts["added"] += 1
+            _save_entry(session, horse.id, h)
 
-            if pending:
-                h["_horse_id"] = pending[0]
             horse_rows.append({
                 "umaban": h["umaban"],
                 "name": h["name"],
@@ -314,12 +279,6 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 "past_count": len(h["past_races"]),
             })
             job["done_horses"] += 1
-
-        # 過去走が変わった馬は、古い過去走をまとめて消してから入れ直す
-        _delete_horse_data(session, changed_ids, whole=False)
-        for h in r["horses"]:
-            if h.get("_horse_id"):
-                _save_past_runs(session, h["_horse_id"], h)
 
         # 出走表から消えた馬(取消・除外など)は消す
         gone = [old.id for name, old in old_horses.items() if name not in seen]
@@ -331,6 +290,8 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
         job["done_races"] += 1
         if existing:
             parts = [f"変更なし {counts['same']}頭"]
+            if counts["new_runs"]:
+                parts.append(f"新しい走り {counts['new_runs']}件")
             if counts["changed"]:
                 parts.append(f"更新 {counts['changed']}頭")
             if counts["added"]:
@@ -339,6 +300,6 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 parts.append(f"削除 {counts['removed']}頭")
             status = "変わったところだけ更新しました(" + "・".join(parts) + ")"
         else:
-            status = "新しく登録しました"
+            status = f"新しく登録しました(走りの記録に新しく {counts['new_runs']}件)"
         group["results"].append({"race_id": race.id, "label": label,
                                  "status": status, "horses": horse_rows})

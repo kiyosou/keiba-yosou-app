@@ -670,3 +670,52 @@ table th {
     display: inline-block; margin-right: 0.5rem; padding: 0.2rem 0.7rem; border-radius: 999px;
     background: var(--turf, #1F4D3A); color: #fff; font-weight: 700;
 }
+
+/* ホーム */
+.home-menu { display: flex; flex-direction: column; gap: 0.9rem; margin-top: 1.2rem; max-width: 560px; }
+.home-button {
+    display: flex; justify-content: center; align-items: center; gap: 0.5rem; width: 100%;
+    padding: 1.1rem 1.4rem; border: none; border-radius: 10px; cursor: pointer;
+    background: var(--turf, #1F4D3A); color: #fff; text-decoration: none;
+    font-size: 1.25rem; font-weight: 700; font-family: inherit; letter-spacing: 0.05em;
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+    transition: transform 0.08s, box-shadow 0.08s, filter 0.15s;
+}
+.home-button:hover { filter: brightness(1.12); color: #fff; }
+.home-button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25); }
+.home-arrow { display: inline-block; transition: transform 0.25s; font-size: 0.95rem; }
+.home-button.open .home-arrow { transform: rotate(180deg); }
+.home-slide { max-height: 0; overflow: hidden; transition: max-height 0.3s ease; }
+.home-sub { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0 0.2rem 1.2rem; }
+.home-slide.open .home-sub { animation: home-slide-up 0.3s ease; }
+@keyframes home-slide-up { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.home-sub-button {
+    display: block; padding: 0.8rem 1.1rem; border-radius: 8px; text-decoration: none; text-align: center;
+    background: var(--gold, #C9A227); color: #1a1a1a; font-weight: 700; font-size: 1.05rem;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+}
+.home-sub-button:hover { filter: brightness(1.08); color: #1a1a1a; }
+.home-sub-button.minor { background: transparent; color: inherit; border: 1px solid var(--border); box-shadow: none; font-weight: 500; }
+@media (max-width: 760px) { .home-menu { max-width: none; } }
+
+/* 競馬場のボタン */
+.venue-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 1.2rem; }
+.venue-tabs a, .venue-button {
+    padding: 0.5rem 1.3rem; border: 1px solid var(--turf, #1F4D3A); border-radius: 999px;
+    text-decoration: none; font-weight: 700;
+}
+.venue-tabs a.current, .venue-tabs a:hover, .venue-button:hover { background: var(--turf, #1F4D3A); color: #fff; }
+.date-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.date-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; padding: 0.7rem 0; border-bottom: 1px solid var(--border); }
+.date-label { font-weight: 700; min-width: 7.5rem; }
+.date-venues { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.venue-button { padding: 0.35rem 1rem; font-size: 0.95rem; }
+.bias-memo summary { cursor: pointer; font-weight: 700; }
+[data-theme="dark"] .home-button, [data-theme="dark"] .home-button:hover { color: #0f2219; }
+
+/* 日付・競馬場を選ぶ行 */
+.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-bottom: 0.4rem; }
+.pick-label { font-weight: 700; min-width: 4rem; }
+.pick-row .venue-tabs { margin: 0.3rem 0; }
+.older-dates select { padding: 0.45rem 0.6rem; border-radius: 999px; }
+.button-note { margin: -0.4rem 0 0.4rem; font-size: 0.9rem; }

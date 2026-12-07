@@ -6,7 +6,7 @@
 
 <div class="race-step">
     {% if prev_race %}<a class="race-step-btn" href="/rating/race/{{ prev_race.id }}">← {{ prev_race.venue }}{{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}
-    <a class="race-step-list" href="/rating">レース一覧</a>
+    <a class="race-step-list" href="/rating?date={{ race.date }}&venue={{ race.venue }}">レース一覧</a>
     {% if next_race %}<a class="race-step-btn" href="/rating/race/{{ next_race.id }}">{{ next_race.venue }}{{ next_race.race_number }}R →</a>{% else %}<span></span>{% endif %}
 </div>
 <div class="race-nav">
@@ -173,7 +173,7 @@
 </div>
 <div class="race-step bottom">
     {% if prev_race %}<a class="race-step-btn" href="/rating/race/{{ prev_race.id }}">← {{ prev_race.venue }}{{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}
-    <a class="race-step-list" href="/rating">レース一覧</a>
+    <a class="race-step-list" href="/rating?date={{ race.date }}&venue={{ race.venue }}">レース一覧</a>
     {% if next_race %}<a class="race-step-btn" href="/rating/race/{{ next_race.id }}">{{ next_race.venue }}{{ next_race.race_number }}R →</a>{% else %}<span></span>{% endif %}
 </div>
 {% endblock %}

@@ -39,80 +39,50 @@ def add_race(
     return RedirectResponse(url="/", status_code=303)
 
 @router.get("/races")
-def races_dates(request: Request, venue: str = "", surface: str = "", min_distance: str = "", max_distance: str = ""):
+def races_dates(request: Request, venue: str = ""):
+    """日付の一覧。絞り込みは競馬場だけ。日付ごとに、その日の開催場のボタンを並べる。"""
     with Session(engine) as session:
         races = session.exec(select(Race)).all()
 
     venues = sorted(set(r.venue for r in races))
-    surfaces = sorted(set(r.surface for r in races))
-    distances = sorted(set(r.distance for r in races))
-
-    filtered = races
-    if venue:
-        filtered = [r for r in filtered if r.venue == venue]
-    if surface:
-        filtered = [r for r in filtered if r.surface == surface]
-    if min_distance:
-        filtered = [r for r in filtered if r.distance >= int(min_distance)]
-    if max_distance:
-        filtered = [r for r in filtered if r.distance <= int(max_distance)]
-
+    filtered = [r for r in races if r.venue == venue] if venue else races
     dates = sorted(set(r.date for r in filtered), reverse=True)
-    date_list = [{"date": d, "count": sum(1 for r in filtered if r.date == d)} for d in dates]
+    date_list = [{"date": d, "venues": sorted(set(r.venue for r in filtered if r.date == d))} for d in dates]
 
     return templates.TemplateResponse("race_dates.html", {
-        "request": request, "dates": date_list,
-        "venues": venues, "surfaces": surfaces, "distances": distances,
-        "selected_venue": venue, "selected_surface": surface,
-        "selected_min": min_distance, "selected_max": max_distance,
+        "request": request, "dates": date_list, "venues": venues, "selected_venue": venue,
     })
+
 
 @router.get("/races/{date}")
-def races_by_date(
-    request: Request, date: str, sort: str = "venue",
-    venue: str = "", surface: str = "", min_distance: str = "", max_distance: str = "",
-):
+def races_by_date(request: Request, date: str, venue: str = ""):
+    """その日のレース一覧。開催場をボタンで切り替えて、選んだ場の1〜12Rを出す。"""
     with Session(engine) as session:
         races = session.exec(select(Race).where(Race.date == date)).all()
+        day_venues = sorted(set(r.venue for r in races))
+        if venue not in day_venues:
+            venue = day_venues[0] if day_venues else ""
 
-        all_venues = sorted(set(r.venue for r in races))
-        all_surfaces = sorted(set(r.surface for r in races))
-        all_distances = sorted(set(r.distance for r in races))
+        selected = sorted([r for r in races if r.venue == venue], key=lambda r: r.race_number)
+        race_list = [{"id": r.id, "label": race_label(r), "number": r.race_number} for r in selected]
 
-        filtered = races
-        if venue:
-            filtered = [r for r in filtered if r.venue == venue]
-        if surface:
-            filtered = [r for r in filtered if r.surface == surface]
-        if min_distance:
-            filtered = [r for r in filtered if r.distance >= int(min_distance)]
-        if max_distance:
-            filtered = [r for r in filtered if r.distance <= int(max_distance)]
+        bias = session.exec(
+            select(TrackBias).where(TrackBias.date == date, TrackBias.venue == venue)
+        ).first() if venue else None
+        venue_bias = {"turf_bias": bias.turf_bias if bias else "", "dirt_bias": bias.dirt_bias if bias else ""}
 
-        if sort == "venue":
-            filtered = sorted(filtered, key=lambda r: (r.venue, r.race_number))
-        else:
-            filtered = sorted(filtered, key=lambda r: r.race_number)
-
-        race_list = [{"id": r.id, "label": race_label(r)} for r in filtered]
-
-        bias_venues = sorted(set(r.venue for r in races))
-        venue_bias = {}
-        for v in bias_venues:
-            bias = session.exec(
-                select(TrackBias).where(TrackBias.date == date, TrackBias.venue == v)
-            ).first()
-            venue_bias[v] = {
-                "turf_bias": bias.turf_bias if bias else "",
-                "dirt_bias": bias.dirt_bias if bias else "",
-            }
+        # 前後の開催日(同じ競馬場があればその場を開く)
+        all_dates = sorted(set(r.date for r in session.exec(select(Race)).all()))
+    idx = all_dates.index(date) if date in all_dates else -1
+    prev_date = all_dates[idx - 1] if idx > 0 else None
+    next_date = all_dates[idx + 1] if 0 <= idx < len(all_dates) - 1 else None
 
     return templates.TemplateResponse("races.html", {
-        "request": request, "races": race_list, "date": date, "venue_bias": venue_bias,
-        "venues": all_venues, "surfaces": all_surfaces, "distances": all_distances,
-        "selected_venue": venue, "selected_surface": surface,
-        "selected_min": min_distance, "selected_max": max_distance,
+        "request": request, "races": race_list, "date": date, "venue": venue,
+        "day_venues": day_venues, "venue_bias": venue_bias,
+        "prev_date": prev_date, "next_date": next_date,
     })
+
 
 @router.post("/races/{race_id}/delete")
 def delete_race(race_id: int):
@@ -132,7 +102,8 @@ def delete_race(race_id: int):
             session.delete(race)
 
         session.commit()
-    return RedirectResponse(url=f"/races/{date}" if date else "/races", status_code=303)
+    venue_q = f"?venue={race.venue}" if race else ""
+    return RedirectResponse(url=f"/races/{date}{venue_q}" if date else "/races", status_code=303)
 
 @router.get("/races/{race_id}/edit")
 def race_edit_page(request: Request, race_id: int):
@@ -167,7 +138,7 @@ def race_edit_submit(
             race.track_condition = track_condition
             session.add(race)
             session.commit()
-        return RedirectResponse(url=f"/races/{date}", status_code=303)
+        return RedirectResponse(url=f"/races/{date}?venue={venue}", status_code=303)
 
 @router.post("/races/{date}/bias/{venue}")
 def save_track_bias(date: str, venue: str, turf_bias: str = Form(""), dirt_bias: str = Form("")):
@@ -182,4 +153,4 @@ def save_track_bias(date: str, venue: str, turf_bias: str = Form(""), dirt_bias:
             bias = TrackBias(date=date, venue=venue, turf_bias=turf_bias, dirt_bias=dirt_bias)
         session.add(bias)
         session.commit()
-    return RedirectResponse(url=f"/races/{date}", status_code=303)
+    return RedirectResponse(url=f"/races/{date}?venue={venue}", status_code=303)

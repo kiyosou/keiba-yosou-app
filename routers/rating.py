@@ -13,6 +13,7 @@ from rating_models import (RaceInfo, HorseEntry, PastRun, RatingSetting, RatingM
 from templates import templates
 import rating as R
 import learning as L
+from run_store import runs_before
 
 router = APIRouter()
 
@@ -105,15 +106,14 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(ids))).all()} if ids else {}
     if verdicts is None:
         verdicts = load_verdicts(session)
-    names = {h.id: h.name for h in horses}
+    # 走りの記録(台帳)から、このレースより前の走りを新しい順に読む
+    by_name = runs_before(session, [h.name for h in horses], race.date)
     runs_by_horse: dict[int, list] = {}
-    if ids:
-        pops = {(n.horse_id, n.run_index): n.popularity
-                for n in session.exec(select(PastRunNote).where(PastRunNote.horse_id.in_(ids))).all()}
-        for r in session.exec(select(PastRun).where(PastRun.horse_id.in_(ids)).order_by(PastRun.run_index)).all():
-            runs_by_horse.setdefault(r.horse_id, []).append(
-                run_to_dict(r, pops.get((r.horse_id, r.run_index)),
-                            verdicts.get(verdict_key(names[r.horse_id], r.date), "")))
+    for h in horses:
+        runs = by_name.get(h.name, [])
+        for run in runs:
+            run["verdict"] = verdicts.get(verdict_key(h.name, run["date"]), "")
+        runs_by_horse[h.id] = runs
     manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(ids))).all()} if ids else {}
     lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(ids))).all()} if ids else {}
     stables = {x.horse_id: x.stable for x in session.exec(select(HorseStable).where(HorseStable.horse_id.in_(ids))).all()} if ids else {}
@@ -153,24 +153,34 @@ def finishes_for_race(session, race: Race) -> dict:
 # レース一覧
 # ---------------------------------------------------------------------------
 @router.get("/rating")
-def rating_list(request: Request, all: int = 0):
+def rating_list(request: Request, date: str = "", venue: str = "", all: int = 0):
+    """日付 → 競馬場 の順に選んで、その場のレースだけを出す。"""
     with Session(engine) as session:
-        races = session.exec(select(Race).order_by(Race.date.desc(), Race.venue, Race.race_number)).all()
-        hidden = set() if all else unrated_race_ids(session)
-        n_hidden = sum(1 for r in races if r.id in hidden)
+        dates = sorted({d for d in session.exec(select(Race.date)).all()}, reverse=True)
+        if date not in dates:
+            date = dates[0] if dates else ""
+        day_races = session.exec(select(Race).where(Race.date == date)
+                                 .order_by(Race.venue, Race.race_number)).all() if date else []
+        venues = sorted({r.venue for r in day_races})
+        if venue not in venues:
+            venue = venues[0] if venues else ""
+        races = [r for r in day_races if r.venue == venue]
+        hidden = set() if all else (unrated_race_ids(session) & {r.id for r in races})
+        n_hidden = len(hidden)
         races = [r for r in races if r.id not in hidden]
-        with_data = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
-        horse_race = {h.id: h.race_id for h in session.exec(select(Horse)).all()}
-        races_with_data = {horse_race.get(hid) for hid in with_data}
-        groups: dict[str, dict] = {}
-        for r in races:
-            g = groups.setdefault(f"{r.date} {r.venue}", {"date": r.date, "venue": r.venue, "items": []})
-            g["items"].append({"race": r, "has_data": r.id in races_with_data})
-        for g in groups.values():
-            g["goings"] = day_goings(session, g["date"], g["venue"])
+        ids = [r.id for r in races]
+        races_with_data = set()
+        if ids:
+            horse_race = {h.id: h.race_id for h in session.exec(select(Horse).where(Horse.race_id.in_(ids))).all()}
+            if horse_race:
+                for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(list(horse_race)))).all():
+                    races_with_data.add(horse_race[e.horse_id])
+        items = [{"race": r, "has_data": r.id in races_with_data} for r in races]
+        goings = day_goings(session, date, venue) if venue else {"芝": "", "ダート": ""}
     return templates.TemplateResponse("rating_list.html", {
-        "request": request, "groups": groups, "going_choices": GOING_CHOICES,
-        "show_all": bool(all), "n_hidden": n_hidden})
+        "request": request, "dates": dates[:10], "older_dates": dates[10:], "date": date,
+        "venues": venues, "venue": venue, "items": items, "goings": goings,
+        "going_choices": GOING_CHOICES, "show_all": bool(all), "n_hidden": n_hidden})
 
 
 # ---------------------------------------------------------------------------

@@ -2,11 +2,38 @@
 {% block title %}競馬予想アプリ - ホーム{% endblock %}
 {% block content %}
 <h1>競馬予想アプリ</h1>
-<ul class="menu-list">
-    <li><a href="/races/add">レースを登録する</a></li>
-    <li><a href="/horses/new">馬データを登録する</a></li>
-    <li><a href="/races">レース一覧・ランキングを見る</a></li>
-    <li><a href="/results/input">レース結果を入力する</a></li>
-    <li><a href="/results/stats">的中率を見る</a></li>
-</ul>
+
+<div class="home-menu">
+    <div class="home-register">
+        <button type="button" class="home-button" id="register-toggle" aria-expanded="false" aria-controls="register-menu">
+            登録する <span class="home-arrow">▾</span>
+        </button>
+        <div class="home-slide" id="register-menu">
+            <div class="home-sub">
+                <a class="home-sub-button" href="/day-import/entries">出走表・オッズを取り込む</a>
+                <a class="home-sub-button" href="/day-import/results">結果を取り込む</a>
+                <a class="home-sub-button" href="/standard-times/import">基準タイムを登録する</a>
+                <a class="home-sub-button minor" href="/races/add">レースを手で登録する</a>
+                <a class="home-sub-button minor" href="/horses/new">馬データを手で登録する</a>
+            </div>
+        </div>
+    </div>
+    <a class="home-button" href="/races">レースを見る</a>
+    <a class="home-button" href="/rating">レーティングを見る</a>
+    <a class="home-button" href="/results/stats">的中率を見る</a>
+</div>
+
+<script>
+    // 「登録する」を押すと、下からメニューがスライドして出てくる
+    (function () {
+        const btn = document.getElementById('register-toggle');
+        const menu = document.getElementById('register-menu');
+        btn.addEventListener('click', function () {
+            const open = menu.classList.toggle('open');
+            btn.classList.toggle('open', open);
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            menu.style.maxHeight = open ? menu.scrollHeight + 'px' : '0px';
+        });
+    })();
+</script>
 {% endblock %}

@@ -3,38 +3,54 @@
 {% block content %}
 <h1>レーティング(加点方式)</h1>
 
-<div class="card">
-    <p>合計点 = <strong>能力値</strong>(過去走のクラスと時計から) + <strong>当日の加減点</strong>(騎手・距離・展開など) + <strong>手動の加減点</strong></p>
-    <p class="muted-text">目安: 未勝利の勝ち馬 40点前後、1勝クラス 52、2勝 62、3勝 72、オープン 80、GⅠ 100。
-        点数は<a href="/rating/settings">加減点ルール設定</a>で変えられ、結果がたまったら<a href="/rating/learn">学習</a>で自動調整できます。</p>
+<div class="pick-row">
+    <span class="pick-label">日付</span>
+    <div class="venue-tabs">
+        {% for d in dates %}
+        <a href="/rating?date={{ d }}" class="{% if d == date %}current{% endif %}">{{ d[5:] | replace("-", "/") }}</a>
+        {% endfor %}
+        {% if older_dates %}
+        <form method="get" action="/rating" class="older-dates">
+            <select name="date" onchange="this.form.submit()">
+                <option value="">それより前</option>
+                {% for d in older_dates %}<option value="{{ d }}" {% if d == date %}selected{% endif %}>{{ d }}</option>{% endfor %}
+            </select>
+        </form>
+        {% endif %}
+    </div>
 </div>
 
-<p class="muted-text">{% if show_all %}新馬戦・障害戦も表示しています。<a href="/rating">新馬・障害を隠す</a>{% elif n_hidden %}新馬戦・障害戦({{ n_hidden }}レース)は、全頭の能力値が同じで差が付かないので隠しています(学習にも使いません)。<a href="/rating?all=1">表示する</a>{% endif %}</p>
+{% if venues %}
+<div class="pick-row">
+    <span class="pick-label">競馬場</span>
+    <div class="venue-tabs">
+        {% for v in venues %}
+        <a href="/rating?date={{ date }}&venue={{ v }}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
+        {% endfor %}
+    </div>
+</div>
 
-{% if not groups %}
-<p class="empty-message">レースがまだありません。<a href="/day-import">1日分まとめて取り込み</a>から登録してください。</p>
-{% endif %}
-
-{% for day, g in groups.items() %}
-<h2>{{ day }}</h2>
+<h2>{{ date }} {{ venue }}</h2>
 <form action="/rating/day-going" method="post" class="inline-form day-going-form">
-    <input type="hidden" name="date" value="{{ g.date }}">
-    <input type="hidden" name="venue" value="{{ g.venue }}">
-    <input type="hidden" name="back" value="/rating">
+    <input type="hidden" name="date" value="{{ date }}">
+    <input type="hidden" name="venue" value="{{ venue }}">
+    <input type="hidden" name="back" value="/rating?date={{ date }}&venue={{ venue }}">
     <label>芝
         <select name="going_turf">
-            {% for c in going_choices %}<option value="{{ c }}" {% if c == g.goings["芝"] %}selected{% endif %}>{{ c or "未設定" }}</option>{% endfor %}
+            {% for c in going_choices %}<option value="{{ c }}" {% if c == goings["芝"] %}selected{% endif %}>{{ c or "未設定" }}</option>{% endfor %}
         </select>
     </label>
     <label>ダート
         <select name="going_dirt">
-            {% for c in going_choices %}<option value="{{ c }}" {% if c == g.goings["ダート"] %}selected{% endif %}>{{ c or "未設定" }}</option>{% endfor %}
+            {% for c in going_choices %}<option value="{{ c }}" {% if c == goings["ダート"] %}selected{% endif %}>{{ c or "未設定" }}</option>{% endfor %}
         </select>
     </label>
     <button type="submit">馬場を設定</button>
 </form>
+
+{% if items %}
 <div class="race-chips">
-    {% for item in g["items"] %}
+    {% for item in items %}
     <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}" href="/rating/race/{{ item.race.id }}">
         <span class="race-chip-no">{{ item.race.race_number }}R</span>
         <span>{{ item.race.race_name }}</span>
@@ -42,6 +58,22 @@
     </a>
     {% endfor %}
 </div>
-{% endfor %}
-<p class="muted-text">薄い表示のレースは、過去走のデータが無いレースです(1日分まとめて取り込みで登録したレースだけ、能力値が計算できます)。</p>
+{% else %}
+<p class="empty-message">表示できるレースがありません。</p>
+{% endif %}
+
+<p class="muted-text">
+    {% if show_all %}新馬戦・障害戦も表示しています。<a href="/rating?date={{ date }}&venue={{ venue }}">新馬・障害を隠す</a>
+    {% elif n_hidden %}新馬戦・障害戦({{ n_hidden }}レース)は、全頭の能力値が同じで差が付かないので隠しています(学習にも使いません)。<a href="/rating?date={{ date }}&venue={{ venue }}&all=1">表示する</a>{% endif %}
+</p>
+{% else %}
+<p class="empty-message">レースがまだありません。<a href="/day-import">取り込み</a>から登録してください。</p>
+{% endif %}
+
+<details class="card">
+    <summary>レーティングのしくみ</summary>
+    <p>合計点 = <strong>能力値</strong>(過去走のクラスと時計から) + <strong>当日の加減点</strong>(騎手・距離・展開など) + <strong>手動の加減点</strong></p>
+    <p class="muted-text">目安: 未勝利の勝ち馬 40点前後、1勝クラス 52、2勝 62、3勝 72、オープン 80、GⅠ 100。
+        点数は<a href="/rating/settings">加減点ルール設定</a>で変えられ、結果がたまったら<a href="/rating/learn">学習</a>で自動調整できます。</p>
+</details>
 {% endblock %}

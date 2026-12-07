@@ -11,7 +11,18 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.on_event("startup")
 def on_startup():
-    create_db_and_tables()
+    if create_db_and_tables():
+        # 前の仕組み(レースごとに過去走をコピー)から、馬の台帳に1回だけ移す
+        try:
+            from sqlmodel import Session
+            from database import engine
+            from run_store import migrate_past_runs
+            with Session(engine) as session:
+                n = migrate_past_runs(session)
+            if n:
+                print(f"[台帳] 過去走 {n} 件を馬の台帳に移しました")
+        except Exception as e:
+            print(f"[警告] 馬の台帳への移し替えに失敗しました: {e}")
 
 @app.get("/")
 def home(request: Request):
