@@ -166,7 +166,7 @@ tr:hover td { background: #FAFBF8; }
 
 .empty-message { color: var(--text-muted); font-style: italic; }
 
-.page-nav { margin-top: 2rem; font-size: 0.9rem; color: var(--text-muted); }
+.page-nav { margin-top: 2rem; font-size: 0.9rem; color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 
 .form-grid {
   display: grid;
@@ -644,7 +644,6 @@ table th {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem;
     margin-bottom: 1.4rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--border);
 }
-.quick-bar a { text-decoration: none; font-weight: 500; }
 .quick-back {
     padding: 0.35rem 0.9rem; font-size: 0.95rem;
     background: transparent; color: inherit; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
@@ -672,7 +671,7 @@ table th {
 }
 
 /* ホーム */
-.home-menu { display: flex; flex-direction: column; gap: 0.9rem; margin-top: 1.2rem; max-width: 560px; }
+.home-menu { display: flex; flex-direction: column; gap: 0.9rem; margin-top: 1.2rem; width: 100%; }
 .home-button {
     display: flex; justify-content: center; align-items: center; gap: 0.5rem; width: 100%;
     padding: 1.1rem 1.4rem; border: none; border-radius: 10px; cursor: pointer;
@@ -696,7 +695,6 @@ table th {
 }
 .home-sub-button:hover { filter: brightness(1.08); color: #1a1a1a; }
 .home-sub-button.minor { background: transparent; color: inherit; border: 1px solid var(--border); box-shadow: none; font-weight: 500; }
-@media (max-width: 760px) { .home-menu { max-width: none; } }
 
 /* 競馬場のボタン */
 .venue-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 1.2rem; }
@@ -719,3 +717,54 @@ table th {
 .pick-row .venue-tabs { margin: 0.3rem 0; }
 .older-dates select { padding: 0.45rem 0.6rem; border-radius: 999px; }
 .button-note { margin: -0.4rem 0 0.4rem; font-size: 0.9rem; }
+
+/* ===== リンクをボタンの見た目にする ===== */
+.page-nav a, .quick-bar a, .btn-link, .race-step-list {
+    display: inline-block; padding: 0.45rem 1rem; border: 1px solid var(--turf, #1F4D3A); border-radius: 6px;
+    background: var(--surface); color: var(--turf, #1F4D3A); font-weight: 700; font-size: 0.95rem;
+    text-decoration: none; white-space: nowrap; cursor: pointer;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12); transition: background 0.15s, color 0.15s;
+}
+.page-nav a:hover, .quick-bar a:hover, .btn-link:hover, .race-step-list:hover {
+    background: var(--turf, #1F4D3A); color: #fff; text-decoration: none;
+}
+.page-nav a:active, .quick-bar a:active, .btn-link:active { transform: translateY(1px); box-shadow: none; }
+.btn-link.small { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+.quick-bar { gap: 0.5rem; }
+.item-actions { display: inline-flex; align-items: center; gap: 0.4rem; }
+
+/* ===== チェックボックス: 文の横に、大きめに ===== */
+form input[type="checkbox"], form input[type="radio"] {
+    display: inline-block; width: 1.5rem; height: 1.5rem; max-width: none;
+    margin: 0; padding: 0; vertical-align: middle; flex-shrink: 0; cursor: pointer;
+    accent-color: var(--turf, #1F4D3A);
+}
+.check-line {
+    display: flex !important; align-items: center; gap: 0.7rem; margin: 0.8rem 0 0.4rem;
+    font-size: 1.05rem; color: inherit !important; cursor: pointer;
+}
+
+/* ===== 馬番を枠の色で塗る ===== */
+.uma-cell { text-align: center; }
+.uma-badge {
+    display: inline-flex; justify-content: center; align-items: center;
+    min-width: 2rem; height: 2rem; padding: 0 0.3rem; border-radius: 5px;
+    font-weight: 800; font-size: 1.05rem; line-height: 1;
+    background: #ddd; color: #222; border: 1px solid rgba(0, 0, 0, 0.25);
+}
+.uma-badge.waku-1 { background: #ffffff; color: #222222; border-color: #888; }
+.uma-badge.waku-2 { background: #222222; color: #ffffff; border-color: #222; }
+.uma-badge.waku-3 { background: #e53935; color: #ffffff; }
+.uma-badge.waku-4 { background: #1e5bd8; color: #ffffff; }
+.uma-badge.waku-5 { background: #fdd835; color: #222222; }
+.uma-badge.waku-6 { background: #2e7d32; color: #ffffff; }
+.uma-badge.waku-7 { background: #fb8c00; color: #ffffff; }
+.uma-badge.waku-8 { background: #f06292; color: #ffffff; }
+.result-horse { display: flex; align-items: center; gap: 0.4rem; margin: 0.15rem 0; }
+.result-horse .uma-badge { min-width: 1.6rem; height: 1.6rem; font-size: 0.9rem; }
+[data-theme="dark"] .page-nav a:hover, [data-theme="dark"] .quick-bar a:hover,
+[data-theme="dark"] .btn-link:hover, [data-theme="dark"] .race-step-list:hover { color: #1a1a1a; }
+.quick-back { padding: 0.45rem 1rem; font-weight: 700; border-radius: 6px; }
+.rh-name { display: block; white-space: nowrap; font-weight: 600; }
+.rh-sub { display: block; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; }
+.results-table td { vertical-align: middle; }

@@ -4,7 +4,7 @@
 <div class="card">
     <h2>{{ g.day_label }} の取り込み結果</h2>
     {% for r in g.results %}
-    <h3>{{ r.label }}{% if r.race_id %}(<a href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> ／ <a href="/rating/race/{{ r.race_id }}">レーティング</a>){% endif %}</h3>
+    <h3>{{ r.label }}{% if r.race_id %} <a class="btn-link small" href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> <a class="btn-link small" href="/rating/race/{{ r.race_id }}">レーティング</a>{% endif %}</h3>
     <p>{{ r.status }}</p>
     {% if r.horses %}
     <div class="wide-table">

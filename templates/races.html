@@ -4,8 +4,8 @@
 <h1>{{ date }} {{ venue }}</h1>
 <p class="page-nav">
     <a href="/races">日付一覧に戻る</a>
-    {% if prev_date %} ／ <a href="/races/{{ prev_date }}?venue={{ venue }}">← {{ prev_date }}</a>{% endif %}
-    {% if next_date %} ／ <a href="/races/{{ next_date }}?venue={{ venue }}">{{ next_date }} →</a>{% endif %}
+    {% if prev_date %} <a href="/races/{{ prev_date }}?venue={{ venue }}">← {{ prev_date }}</a>{% endif %}
+    {% if next_date %} <a href="/races/{{ next_date }}?venue={{ venue }}">{{ next_date }} →</a>{% endif %}
 </p>
 
 <div class="venue-tabs">
@@ -20,8 +20,8 @@
     <li>
         <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{{ race.label }}</a>
         <span class="item-actions">
-            <a href="/rating/race/{{ race.id }}">レーティング</a>
-            <a href="/races/{{ race.id }}/edit">編集</a>
+            <a class="btn-link small" href="/rating/race/{{ race.id }}">レーティング</a>
+            <a class="btn-link small" href="/races/{{ race.id }}/edit">編集</a>
             <form action="/races/{{ race.id }}/delete" method="post" onsubmit="return confirm('このレースと、紐づく馬・結果データも全て削除されます。よろしいですか？');">
                 <button type="submit">削除</button>
             </form>

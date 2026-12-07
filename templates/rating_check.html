@@ -33,7 +33,7 @@
     <tbody>
     {% for it in items %}
     <tr class="{% if it.perf.loss == 'check' %}loss-check{% endif %}">
-        <td><a href="/rating/race/{{ it.race.id }}#horse-{{ it.horse.id }}">{{ it.race.venue }}{{ it.race.race_number }}R</a><br><span class="muted-text">レーティング{{ it.rank }}位</span></td>
+        <td><a class="btn-link small" href="/rating/race/{{ it.race.id }}#horse-{{ it.horse.id }}">{{ it.race.venue }}{{ it.race.race_number }}R</a><br><span class="muted-text">レーティング{{ it.rank }}位</span></td>
         <td class="wrap-cell"><strong>{{ it.horse.name }}</strong></td>
         <td class="wrap-cell">{{ it.run.date }} {{ it.run.venue }}<br>{{ it.run.class_text }} {{ it.run.surface }}{{ it.run.distance }}</td>
         <td>{{ it.run.popularity }}番人気 → {{ it.run.finish }}着/{{ it.run.field_size }}頭</td>

@@ -52,6 +52,15 @@ DEFAULT_SETTINGS = [
     ("base_g3", "GⅢ", "base", 88, "", ""),
     ("base_g2", "GⅡ", "base", 94, "", ""),
     ("base_g1", "GⅠ", "base", 100, "", ""),
+    # 地方・海外の走り(基準タイムが無いので、着順で補正する)
+    ("base_jpn1", "地方 JpnⅠ(東京大賞典も)", "base", 96, "", "交流GⅠ。帝王賞・JBC・かしわ記念など"),
+    ("base_jpn2", "地方 JpnⅡ", "base", 88, "", "日本テレビ盃・名古屋GP・レディスプレリュードなど"),
+    ("base_jpn3", "地方 JpnⅢ", "base", 82, "", "マーキュリーC・ブリーダーズGCなど"),
+    ("base_local", "地方の一般戦(C1・B2など)", "base", 42, "", "地方所属のときの走り。未勝利くらいの扱い"),
+    ("local_jra_minus", "地方でのJRA交流(○○特別 未勝利など)の差し引き", "base", -4, "",
+     "JRAのクラスの点からこれだけ引く(マイナスで書く)"),
+    ("base_overseas", "海外(格がわからないレース)", "base", 86, "",
+     "海外のGⅠ・GⅡ・GⅢとわかるレースは、JRAの同じ格の点を使う。わからないものはGⅢくらいとみる"),
 
     # 計算の係数
     ("time_coef", "時計の補正(1600m換算で1秒あたりの点)", "param", 8, "",
@@ -177,6 +186,117 @@ def is_flat_jra(run: dict) -> bool:
     return run.get("venue") in JRA_VENUES and not is_jump(run)
 
 
+# 地方の競馬場(出走表の略し方も入れる)
+LOCAL_VENUES = {"帯広", "門別", "盛岡", "水沢", "浦和", "船橋", "大井", "川崎", "金沢", "笠松",
+                "名古", "名古屋", "園田", "姫路", "高知", "佐賀"}
+
+# 地方の交流重賞(出走表では名前が途中で切れて、格が書いていないことがあるので、名前の頭で探す)
+JPN_RACES = {
+    "jpn1": ["川崎記念", "かしわ記念", "さきたま杯", "帝王賞", "ジャパンD", "ジャパンダート", "南部杯", "MCS南部",
+             "マイルチャンピオンシップ南部", "JBC", "全日本2歳", "東京大賞典", "羽田盃", "東京ダービー"],
+    "jpn2": ["東京盃", "日本テレビ", "レディスプレ", "エンプレス", "ダイオライト", "名古屋GP", "名古屋グランプリ",
+             "浦和記念", "関東オークス", "兵庫チャンピオン", "兵庫ジュニア", "京浜盃", "不来方賞"],
+    "jpn3": ["TCK女王", "佐賀記念", "兵庫女王", "黒船賞", "マリーン", "かきつばた", "東京スプリント", "北海道スプリント",
+             "名古屋大賞典", "スパーキングレディ", "マーキュリー", "クラスター", "ブリーダーズ", "サマーチャンピオン",
+             "白山大賞典", "兵庫ゴールド", "北海道2歳優", "エーデルワイス", "クイーン賞", "雲取賞"],
+}
+
+
+def run_kind(run: dict) -> str:
+    """"jra" / "local"(地方) / "overseas"(海外) / ""(わからない)"""
+    venue = run.get("venue", "")
+    if venue in JRA_VENUES:
+        return "jra"
+    if venue in LOCAL_VENUES:
+        return "local"
+    return "overseas" if venue else ""
+
+
+def jpn_grade(text: str) -> str:
+    """地方の交流重賞の格(jpn1 / jpn2 / jpn3)。一般戦なら ""。"""
+    t = unicodedata.normalize("NFKC", text or "")
+    if re.search(r"JpnIII|Jpn3", t):
+        return "jpn3"
+    if re.search(r"JpnII|Jpn2", t):
+        return "jpn2"
+    if re.search(r"JpnI|Jpn1|GI(?!I)|G1", t):
+        return "jpn1"      # 地方で「GⅠ」と書いてあるのは東京大賞典
+    for grade, names in JPN_RACES.items():
+        if any(t.startswith(unicodedata.normalize("NFKC", n)) for n in names):
+            return grade
+    return ""
+
+
+# 海外の主なレース(出走表では名前が途中で切れて、格が書いていないので、名前の頭で探す)
+OVERSEAS_RACES = {
+    "g1": ["キングジョー", "英チャ", "凱旋門", "香港ヴァーズ", "香港C", "香港カップ", "香港マイル", "香港スプリント",
+           "QE2世", "クイーンエリザベス2世", "Cマイル", "チャンピオンズマイル", "英インター", "インターナショナル",
+           "ヨークシャO", "ヨークシャーオークス", "プリンスW", "プリンスオブウェールズ", "コロネショ", "コロネーション",
+           "サンクル", "ジャック・ル", "ジャックル", "オイロパ", "バーデン大賞", "BC", "ブリーダーズC",
+           "ドバイWC", "ドバイワールド", "ドバイシーマ", "ドバイターフ", "ドバイゴールデン", "サウジC", "サウジカップ",
+           "コックスプレ", "メルボルンC", "エクリプス", "愛チャンピオン", "愛ダービー", "愛オークス", "英ダービー",
+           "英オークス", "英2000", "英1000", "仏ダービー", "ジョッケクルブ", "ディアヌ", "パリ大賞", "ゴールドC",
+           "アスコットゴールド", "ムーラン", "ヴェルメイユ", "オペラ賞", "イスパーン", "ガネー", "ロッキンジ",
+           "クイーンアン", "セントジェームズ", "サセックス", "ジュライC", "ナンソープ", "アベイ", "フォレ賞",
+           "チリダービー", "智セントレジ", "グランクリテ", "Lアメリ", "ラテンアメリカ", "ペガサスWC", "ペガサスワールド"],
+    "g2": ["ハードウィ", "シャンテ大賞", "シャンティイ大賞", "フォワ賞", "ニエル賞", "ドラール", "UAEダービー",
+           "UAダービー", "ネオム", "1351ターフ", "コリアC", "コリアカップ", "コリアスプリント"],
+    "g3": ["ブリガディア", "バリーローン"],
+}
+
+
+def overseas_grade(text: str) -> str:
+    """海外のレースの格(g1 / g2 / g3)。わからなければ ""。"""
+    key = class_key(text)
+    if key in ("g1", "g2", "g3", "listed") and re.search(r"G|リステッド|(^|\s)L($|\s)",
+                                                         unicodedata.normalize("NFKC", text or "")):
+        return key
+    t = unicodedata.normalize("NFKC", text or "")
+    for grade, names in OVERSEAS_RACES.items():
+        if any(t.startswith(unicodedata.normalize("NFKC", n)) for n in names):
+            return grade
+    return ""
+
+
+JRA_CLASS_WORDS = ("新馬", "未勝利", "1勝", "2勝", "3勝", "500万", "1000万", "1600万")
+
+
+def nonjra_base(run: dict, s: dict) -> tuple[float, str]:
+    """地方・海外の走りの基礎点と、その説明。"""
+    text = run.get("class_text", "")
+    if run_kind(run) == "local":
+        g = jpn_grade(text)
+        if g:
+            return s["base_" + g]["value"], {"jpn1": "JpnⅠ", "jpn2": "JpnⅡ", "jpn3": "JpnⅢ"}[g]
+        t = unicodedata.normalize("NFKC", text)
+        if any(w in t for w in JRA_CLASS_WORDS):
+            return class_points(text, s) + s["local_jra_minus"]["value"], "地方でのJRA交流"
+        return s["base_local"]["value"], "地方の一般戦"
+    g = overseas_grade(text)
+    if g:
+        return s["base_" + g]["value"], "海外" + {"g1": "GⅠ", "g2": "GⅡ", "g3": "GⅢ", "listed": "L"}[g]
+    return s["base_overseas"]["value"], "海外"
+
+
+def class_rank_of_run(run: dict) -> int:
+    """昇級の判定に使うクラスの順位(0=新馬・未勝利 〜 4=オープン以上)。"""
+    kind = run_kind(run)
+    text = run.get("class_text", "")
+    if kind == "local":
+        if jpn_grade(text):
+            return 4
+        t = unicodedata.normalize("NFKC", text)
+        if any(w in t for w in JRA_CLASS_WORDS):
+            return CLASS_RANK[class_key(text)]
+        return 1      # 地方の一般戦は 1勝クラスくらいとみる
+    return CLASS_RANK[class_key(text)]
+
+
+def is_flat_run(run: dict) -> bool:
+    """障害以外の走り(JRA・地方・海外)。"""
+    return bool(run.get("venue")) and not is_jump(run)
+
+
 def finish_number(run: dict):
     f = str(run.get("finish", "")).strip()
     return int(f) if f.isdigit() else None
@@ -227,12 +347,31 @@ def going_adjust_seconds(surface: str, going: str, distance: int, s: dict) -> fl
 
 def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
                     race_year: int | None, s: dict) -> dict | None:
-    """過去走1走の「走りの内容点」。使えない走(障害・地方・海外・中止など)は None。"""
-    if not is_flat_jra(run):
+    """過去走1走の「走りの内容点」。使えない走(障害・中止など)は None。
+    地方・海外は基準タイムが無いので、格の点 + 着順の補正で出す。"""
+    if not is_flat_run(run):
         return None
     finish = finish_number(run)
     if finish is None:
         return None
+    if run_kind(run) != "jra":
+        base, label = nonjra_base(run, s)
+        pts = finish_adjust(finish)
+        loss = big_loss_status(run, s)
+        penalty = 0.0
+        exclude = False
+        how = f"{label} {finish}着"
+        if loss in ("auto", "chikara"):
+            pts = min(pts, 0.0)
+            penalty = s["big_loss_penalty"]["value"]
+            how += " ／ 大敗(人気薄)" if loss == "auto" else " ／ 大敗(力負けと判定)"
+        elif loss == "furi":
+            exclude = True
+            how += " ／ 大敗(不利と判定→平均に入れない)"
+        elif loss == "check":
+            how += " ／ 人気馬の大敗(要確認)"
+        return {"points": round(base + pts + penalty, 1), "base": base, "adjust": round(pts + penalty, 1),
+                "how": how, "run": run, "loss": loss, "exclude": exclude, "used": False, "weight": 0}
 
     base = class_points(run["class_text"], s)
     ckey = class_key(run["class_text"])
@@ -394,8 +533,9 @@ def _is_front_course(race: dict, s: dict) -> bool:
 def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[str], s: dict) -> dict:
     """ルールのキー → 当てはまる度合い(0/1 か、斤量差のような数)。"""
     x = {k: 0.0 for k in RULE_KEYS}
-    flat = [r for r in runs if is_flat_jra(r) and finish_number(r) is not None]
-    last = flat[0] if flat else None
+    flat = [r for r in runs if is_flat_jra(r) and finish_number(r) is not None]   # JRAの平地(コースの特徴のルール用)
+    usable = [r for r in runs if is_flat_run(r) and finish_number(r) is not None]  # 地方・海外も入れた平地
+    last = usable[0] if usable else None
     race_date = _parse_date(race.get("date", ""))
     surface = race.get("surface", "")
     distance = race.get("distance") or 0
@@ -414,7 +554,7 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
         return f is not None and f <= 3
 
     if any(top3(r) and r.get("surface") == surface and r.get("distance")
-           and abs(r["distance"] - distance) <= 200 for r in flat):
+           and abs(r["distance"] - distance) <= 200 for r in usable):
         x["dist_fit"] = 1.0
     if any(top3(r) and r.get("surface") == surface and r.get("venue") == race.get("venue") for r in flat):
         x["course_fit"] = 1.0
@@ -424,11 +564,11 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
             x["dist_change"] = 1.0
         if last.get("surface") and surface and last["surface"] != surface:
             x["surface_change"] = 1.0
-        if CLASS_RANK[class_key(race.get("condition", ""))] > CLASS_RANK[class_key(last["class_text"])]:
+        if CLASS_RANK[class_key(race.get("condition", ""))] > class_rank_of_run(last):
             x["class_up"] = 1.0
 
     if going in ("重", "不良"):
-        heavy = [r for r in flat if (r.get("going") or "").split("/")[0] in ("重", "不良")]
+        heavy = [r for r in usable if (r.get("going") or "").split("/")[0] in ("重", "不良")]
         if any(top3(r) for r in heavy):
             x["heavy_good"] = 1.0
         elif len(heavy) >= 2 and all(finish_number(r) >= 6 for r in heavy):

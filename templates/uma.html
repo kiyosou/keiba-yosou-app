@@ -1,0 +1,5 @@
+{# 馬番を枠の色で塗って出す。使い方: {% from "uma.html" import uma %} … {{ uma(馬番, 枠番, 頭数) }} #}
+{% macro uma(umaban, waku=None, field_size=None) -%}
+{%- set w = pick_waku(umaban, waku, field_size) -%}
+<span class="uma-badge waku-{{ w or 0 }}"{% if w %} title="{{ w }}枠"{% endif %}>{{ umaban if umaban else "-" }}</span>
+{%- endmacro %}

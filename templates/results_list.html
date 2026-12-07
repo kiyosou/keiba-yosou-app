@@ -1,63 +1,89 @@
 {% extends "base.html" %}
 {% block title %}結果一覧{% endblock %}
 {% block content %}
+{% from "uma.html" import uma %}
 <h1>結果一覧</h1>
-<p class="page-nav"><a href="/races">日付ごとのレース一覧に戻る</a></p>
 
-<div class="card">
-    <form method="get" class="form-grid">
-        <label>競馬場
-            <select name="venue">
-                <option value="">すべて</option>
-                {% for v in venues %}
-                <option value="{{ v }}" {% if v == selected_venue %}selected{% endif %}>{{ v }}</option>
-                {% endfor %}
+{% if dates %}
+<div class="pick-row">
+    <span class="pick-label">日付</span>
+    <div class="venue-tabs">
+        {% for d in dates %}
+        <a href="/results/list?date={{ d }}" class="{% if d == date %}current{% endif %}">{{ d[5:] | replace("-", "/") }}</a>
+        {% endfor %}
+        {% if older_dates %}
+        <form method="get" action="/results/list" class="older-dates">
+            <select name="date" onchange="this.form.submit()">
+                <option value="">それより前</option>
+                {% for d in older_dates %}<option value="{{ d }}" {% if d == date %}selected{% endif %}>{{ d }}</option>{% endfor %}
             </select>
-        </label>
-        <label>距離(下限)
-            <select name="min_distance">
-                <option value="">指定なし</option>
-                {% for d in distances %}
-                <option value="{{ d }}" {% if d|string == selected_min %}selected{% endif %}>{{ d }}m</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>距離(上限)
-            <select name="max_distance">
-                <option value="">指定なし</option>
-                {% for d in distances %}
-                <option value="{{ d }}" {% if d|string == selected_max %}selected{% endif %}>{{ d }}m</option>
-                {% endfor %}
-            </select>
-        </label>
-        <input type="hidden" name="filter" value="{{ filter }}">
-        <input type="hidden" name="sort" value="{{ sort }}">
-        <div class="full">
-            <button type="submit">絞り込む</button>
-        </div>
-    </form>
+        </form>
+        {% endif %}
+    </div>
 </div>
 
-<p class="page-nav">
-    <a href="/results/list?filter=all">すべて表示</a> |
-    <a href="/results/list?filter=hit">的中のみ表示</a>
-</p>
+<div class="pick-row">
+    <span class="pick-label">競馬場</span>
+    <div class="venue-tabs">
+        {% for v in venues %}
+        <a href="/results/list?date={{ date }}&venue={{ v }}{% if hit %}&hit=1{% endif %}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
+        {% endfor %}
+    </div>
+</div>
 
+<div class="top-actions">
+    <h2 style="margin:0;">{{ date }} {{ venue }}</h2>
+    {% if hit %}
+    <a class="btn-link" href="/results/list?date={{ date }}&venue={{ venue }}">すべて表示</a>
+    {% else %}
+    <a class="btn-link" href="/results/list?date={{ date }}&venue={{ venue }}&hit=1">的中だけ表示</a>
+    {% endif %}
+</div>
+
+{% if n_rated %}
+<p class="muted-text">レーティング1位の単勝: {{ n_win_hit }}/{{ n_rated }} レース ／ 1位-2位の馬連: {{ n_umaren_hit }}/{{ n_rated }} レース(新馬・障害は除く)</p>
+{% endif %}
+
+{% if rows %}
 <div class="wide-table">
-<table>
-    <tr><th>レース名</th><th>1着</th><th>2着</th><th>3着</th><th>馬連</th><th>馬単</th><th>3連複</th><th>回顧メモ</th></tr>
-    {% for r in results %}
-    <tr>
-        <td>{{ r.race_label }}</td>
-        <td>{{ r.first_place }}</td>
-        <td>{{ r.second_place }}</td>
-        <td>{{ r.third_place }}</td>
-        <td class="{{ 'stat-hit' if r.hit_umaren else 'stat-miss' }}">{{ "○" if r.hit_umaren else "×" }}</td>
-        <td class="{{ 'stat-hit' if r.hit_umatan else 'stat-miss' }}">{{ "○" if r.hit_umatan else "×" }}</td>
-        <td class="{{ 'stat-hit' if r.hit_sanrenpuku else 'stat-miss' }}">{{ "○" if r.hit_sanrenpuku else "×" }}</td>
-        <td class="wrap-cell">{{ r.review_memo }}</td>
-    </tr>
+<table class="results-table">
+    <thead>
+        <tr>
+            <th>R</th><th>レース</th><th>1着</th><th>2着</th><th>3着</th><th>勝ち時計</th>
+            <th>レーティング上位<br><span class="th-sub">(着順)</span></th><th>単勝</th><th>馬連</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+        <tr>
+            <td><a class="btn-link small" href="/rating/race/{{ r.race.id }}">{{ r.race.race_number }}R</a></td>
+            <td class="wrap-cell">{{ r.race.race_name }}<br><span class="muted-text">{{ r.race.surface }}{{ r.race.distance }}m{% if r.race.track_condition %}・{{ r.race.track_condition }}{% endif %}</span></td>
+            {% for pos in [1, 2, 3] %}
+            <td class="wrap-cell">
+                {% for p in r.podium if p.finish == pos %}
+                <div class="result-horse">{{ uma(p.umaban, p.waku, r.field_size) }}<span><span class="rh-name">{{ p.name }}</span>{% if p.popularity %}<span class="rh-sub">{{ p.popularity }}番人気</span>{% endif %}</span></div>
+                {% else %}-{% endfor %}
+            </td>
+            {% endfor %}
+            <td class="num-cell">{{ r.win_time or "-" }}</td>
+            <td class="wrap-cell">
+                {% for t in r.top %}
+                <div class="result-horse">{{ uma(t.umaban, t.waku, r.field_size) }}<span><span class="rh-name">{{ t.name }}</span><span class="rh-sub">{{ loop.index }}位 → <strong class="{{ 'stat-hit' if t.finish and t.finish <= 3 else '' }}">{{ t.finish ~ "着" if t.finish else "-" }}</strong></span></span></div>
+                {% else %}<span class="muted-text">対象外</span>{% endfor %}
+            </td>
+            <td class="{{ 'stat-hit' if r.win_hit else 'stat-miss' }}">{% if r.win_hit is none %}-{% else %}{{ "○" if r.win_hit else "×" }}{% endif %}</td>
+            <td class="{{ 'stat-hit' if r.umaren_hit else 'stat-miss' }}">{% if r.umaren_hit is none %}-{% else %}{{ "○" if r.umaren_hit else "×" }}{% endif %}</td>
+        </tr>
+        {% if r.memo %}<tr><td></td><td colspan="8" class="wrap-cell muted-text">回顧メモ: {{ r.memo }}</td></tr>{% endif %}
     {% endfor %}
+    </tbody>
 </table>
 </div>
+{% else %}
+<p class="empty-message">表示できる結果がありません。</p>
+{% endif %}
+
+{% else %}
+<p class="empty-message">結果がまだありません。「取り込み」→「結果を取り込む」で入れてください。</p>
+{% endif %}
 {% endblock %}

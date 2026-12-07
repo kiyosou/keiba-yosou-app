@@ -111,51 +111,85 @@ def search_page(request: Request, q: str = ""):
     })
 
 @router.get("/results/list")
-def results_list(
-    request: Request,
-    sort: str = "date",
-    filter: str = "all",
-    venue: str = "",
-    min_distance: str = "",
-    max_distance: str = "",
-):
+def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0):
+    """取り込んだ結果を、日付 → 競馬場 の順に選んで見る。
+    1〜3着と、レーティング上位の馬が何着だったか、単勝・馬連が当たったかを出す。"""
+    # 循環 import を避けるため、ここで読む
+    from rating_models import HorseLive
+    from routers.rating import (ensure_settings, load_standard_table, load_verdicts, rate_race,
+                                finishes_for_race, unrated_race_ids)
+
     with Session(engine) as session:
-        results = session.exec(select(RaceResult)).all()
-        result_list = []
-        for r in results:
-            race = session.get(Race, r.race_id)
-            result_list.append({
-                "race_label": race_label(race) if race else "不明なレース",
-                "race_date": race.date if race else "",
-                "venue": race.venue if race else "",
-                "distance": race.distance if race else 0,
-                "first_place": r.first_place, "second_place": r.second_place, "third_place": r.third_place,
-                "hit_umaren": r.hit_umaren, "hit_umatan": r.hit_umatan, "hit_sanrenpuku": r.hit_sanrenpuku,
-                "review_memo": r.review_memo,
+        # 結果があるレースだけを対象にする
+        done_ids = set(session.exec(select(ActualResult.race_id)).all())
+        done_ids |= set(session.exec(select(RaceResult.race_id)).all())
+        races_all = session.exec(select(Race).where(Race.id.in_(list(done_ids)))).all() if done_ids else []
+        dates = sorted({r.date for r in races_all}, reverse=True)
+        if date not in dates:
+            date = dates[0] if dates else ""
+        day_races = [r for r in races_all if r.date == date]
+        venues = sorted({r.venue for r in day_races})
+        if venue not in venues:
+            venue = venues[0] if venues else ""
+        races = sorted([r for r in day_races if r.venue == venue], key=lambda r: r.race_number)
+
+        s = ensure_settings(session) if races else {}
+        table = load_standard_table(session) if races else {}
+        verdicts = load_verdicts(session) if races else {}
+        no_rating = unrated_race_ids(session) if races else set()
+
+        rows = []
+        n_rated = n_win_hit = n_umaren_hit = 0
+        for race in races:
+            finishes = finishes_for_race(session, race)
+            horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
+            by_name = {h.name: h for h in horses}
+            ids = [h.id for h in horses]
+            lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(ids))).all()} if ids else {}
+            times = {a.horse_name: a.time for a in session.exec(
+                select(ActualResult).where(ActualResult.race_id == race.id)).all()}
+
+            def horse_info(name, finish=None):
+                h = by_name.get(name)
+                live = lives.get(h.id) if h else None
+                return {"name": name, "umaban": h.umaban if h else None, "waku": h.waku if h else None,
+                        "popularity": live.popularity if live else None,
+                        "odds": h.odds if h else None, "finish": finish}
+
+            podium = []
+            for pos in (1, 2, 3):
+                names = [n for n, f in finishes.items() if f == pos]
+                for n in names:
+                    podium.append(horse_info(n, pos))
+            winner = next((p for p in podium if p["finish"] == 1), None)
+
+            top = []
+            win_hit = umaren_hit = None
+            if race.id not in no_rating and horses:
+                rated = rate_race(session, race, s, table, verdicts)
+                top = [horse_info(r["horse"].name, finishes.get(r["horse"].name)) for r in rated[:3]]
+                if len(top) >= 2:
+                    n_rated += 1
+                    win_hit = top[0]["finish"] == 1
+                    umaren_hit = {top[0]["finish"], top[1]["finish"]} == {1, 2}
+                    n_win_hit += 1 if win_hit else 0
+                    n_umaren_hit += 1 if umaren_hit else 0
+
+            memo = session.exec(select(RaceResult).where(RaceResult.race_id == race.id)).first()
+            rows.append({
+                "race": race, "podium": podium, "field_size": len(horses),
+                "win_time": times.get(winner["name"], "") if winner else "",
+                "top": top, "win_hit": win_hit, "umaren_hit": umaren_hit,
+                "memo": memo.review_memo if memo else "",
             })
 
-    # 絞り込みの選択肢は、実際に存在するデータからのみ作る
-    venues = sorted(set(r["venue"] for r in result_list if r["venue"]))
-    distances = sorted(set(r["distance"] for r in result_list if r["distance"]))
-
-    if filter == "hit":
-        result_list = [r for r in result_list if r["hit_umaren"] or r["hit_umatan"] or r["hit_sanrenpuku"]]
-
-    if venue:
-        result_list = [r for r in result_list if r["venue"] == venue]
-
-    if min_distance:
-        result_list = [r for r in result_list if r["distance"] >= int(min_distance)]
-
-    if max_distance:
-        result_list = [r for r in result_list if r["distance"] <= int(max_distance)]
-
-    result_list.sort(key=lambda r: r["race_date"], reverse=(sort == "date"))
+    if hit:
+        rows = [r for r in rows if r["win_hit"] or r["umaren_hit"]]
 
     return templates.TemplateResponse("results_list.html", {
-        "request": request, "results": result_list, "sort": sort, "filter": filter,
-        "venues": venues, "distances": distances,
-        "selected_venue": venue, "selected_min": min_distance, "selected_max": max_distance,
+        "request": request, "dates": dates[:10], "older_dates": dates[10:], "date": date,
+        "venues": venues, "venue": venue, "rows": rows, "hit": hit,
+        "n_rated": n_rated, "n_win_hit": n_win_hit, "n_umaren_hit": n_umaren_hit,
     })
 
 @router.get("/results/paste/{race_id}")

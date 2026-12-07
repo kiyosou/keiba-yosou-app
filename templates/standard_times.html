@@ -5,7 +5,8 @@
 {% if request.query_params.get('imported') %}
 <p class="empty-message">{{ request.query_params.get('imported') }}件取り込みました。</p>
 {% endif %}
-<p class="page-nav"><a href="/">ホームに戻る</a> | <a href="/standard-times/import">別のファイルを取り込む</a></p>
+<p class="page-nav"><a href="/">ホームに戻る</a>
+    <a href="/standard-times/import">別のファイルを取り込む</a></p>
 <div class="card">
     <form method="get" class="form-grid">
         <label>競馬場

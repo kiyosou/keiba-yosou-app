@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 {% block title %}予想ランキング{% endblock %}
 {% block content %}
+{% from "uma.html" import uma %}
 <h1>{{ race_label }} 予想ランキング</h1>
 {% if back_url %}
 <p class="page-nav"><a href="{{ back_url }}">この日のレース一覧に戻る</a></p>
 {% endif %}
 <table>
-    <tr><th>順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア</th><th>オッズ</th><th></th></tr>
+    <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア</th><th>オッズ</th><th></th></tr>
     {% for horse in horses %}
     <tr class="{% if loop.index == 1 %}rank-1{% endif %}">
         <td>{{ loop.index }}</td>
-        <td>{{ horse.waku }}</td>
-        <td>{{ horse.umaban }}</td>
+        <td class="uma-cell">{{ uma(horse.umaban, horse.waku, horses|length) }}</td>
         <td><a href="/horses/profile/{{ horse.name }}">{{ horse.name }}</a></td>
         <td>{{ horse.running_style }}</td>
         <td>{{ horse.memo_tag }}</td>
         <td>{{ horse.score }}</td>
         <td>{{ horse.odds }}</td>
         <td>
-            <a href="/horses/{{ horse.id }}/edit">編集</a>
+            <a class="btn-link small" href="/horses/{{ horse.id }}/edit">編集</a>
             <form action="/horses/{{ horse.id }}/delete" method="post" style="margin:0;" onsubmit="return confirm('削除しますか？');">
                 <button type="submit">削除</button>
             </form>
@@ -28,10 +28,10 @@
 </table>
 
 <p class="page-nav">
-    <a href="/horses/export/{{ race_id }}">CSVエクスポート</a> |
-    <button class="theme-toggle" onclick="openImportModal()" type="button">CSVインポート</button> |
-    <a href="/horses/paste-import/{{ race_id }}">出馬表から取り込み</a> |
-    <a href="/analysis/{{ race_id }}/paste">結果を貼り付けて登録・分析</a> |
+    <a href="/horses/export/{{ race_id }}">CSVエクスポート</a>
+    <button class="theme-toggle" onclick="openImportModal()" type="button">CSVインポート</button>
+    <a href="/horses/paste-import/{{ race_id }}">出馬表から取り込み</a>
+    <a href="/analysis/{{ race_id }}/paste">結果を貼り付けて登録・分析</a>
     <a href="/analysis/{{ race_id }}">レース分析</a>
 </p>
 
