@@ -220,12 +220,24 @@ def rating_race(request: Request, race_id: int):
         goings = day_goings(session, race.date, race.venue, upto_race_number=race.race_number)
         bias = day_bias(session, race)
         odds_time = max((r["live"].updated_at for r in rows if r["live"] and r["live"].updated_at), default="")
+        # 買い目: AI(レーティングの順位で決めた買い方)と自分
+        from bets import load_bets, ai_tickets, load_payouts, load_my_bets, my_tickets, settle
+        rated_race = race.id not in unrated_race_ids(session)
+        rank_map = {i + 1: {"umaban": r["horse"].umaban, "name": r["horse"].name} for i, r in enumerate(rows)}
+        by_umaban = {r["horse"].umaban: r["horse"].name for r in rows if r["horse"].umaban}
+        pay = load_payouts(session, [race.id]).get(race.id)
+        ai_list = ai_tickets(rank_map, load_bets(session)) if rated_race else []
+        my_list = my_tickets(load_my_bets(session, [race.id]).get(race.id, []))
+        ai_result = settle(ai_list, pay) if ai_list else None
+        my_result = settle(my_list, pay) if my_list else None
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "",
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
         "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,
         "prev_race": prev_race, "next_race": next_race, "other_venues": other_venues,
         "bias": bias, "bias_choices": BIAS_CHOICES,
+        "ai_list": ai_list, "my_list": my_list, "ai_result": ai_result, "my_result": my_result,
+        "by_umaban": by_umaban, "field_size": len(rows),
     })
 
 
@@ -465,7 +477,8 @@ async def rating_settings_save(request: Request):
 def rating_settings_reset():
     with Session(engine) as session:
         for row in session.exec(select(RatingSetting)).all():
-            session.delete(row)
+            if row.kind != "bet":      # 結果一覧の買い方はそのまま残す
+                session.delete(row)
         session.commit()
         ensure_settings(session)
     return RedirectResponse("/rating/settings?saved=1", status_code=303)

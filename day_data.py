@@ -7,6 +7,7 @@
     P|日付|場|クラス・レース名|着順|頭数|コース|馬場|時計|通過順|上がり3F|騎手|斤量|人気  (騎手・斤量・人気は無くてもよい)
     O|レース番号|馬番|単勝オッズ|人気|馬体重|増減  (オッズの更新用。R/H行が無いファイルでもよい)
     F|レース番号|馬番|着順|タイム|通過順|上がり3F|人気|馬体重|増減  (レース結果。学習に使う)
+    W|レース番号|券種|組番|払戻金|人気  (払戻金。例: W|11|馬連|11-12|750|3)
 「#」で始まる行と空行は読み飛ばす。未発表の項目は空欄のままでよい。
 """
 import re
@@ -45,9 +46,20 @@ def _normalize_surface(text: str) -> str:
     return text
 
 
+ORDERLESS_KINDS = ("枠連", "ワイド", "馬連", "3連複")   # 並び順を問わない券種
+
+
+def normalize_combo(kind: str, combo: str) -> str:
+    """組番を「4-11」の形にそろえる。順番を問わない券種は小さい番号から並べる。"""
+    nums = [int(n) for n in re.findall(r"\d+", unicodedata.normalize("NFKC", combo or ""))]
+    if kind in ORDERLESS_KINDS:
+        nums.sort()
+    return "-".join(str(n) for n in nums)
+
+
 def parse_day_text(text: str) -> dict:
     text = unicodedata.normalize("NFKC", text or "")
-    day = {"date": "", "venue": "", "races": [], "odds": [], "finishes": [], "errors": []}
+    day = {"date": "", "venue": "", "races": [], "odds": [], "finishes": [], "payouts": [], "errors": []}
     race = None
     horse = None
 
@@ -158,8 +170,19 @@ def parse_day_text(text: str) -> dict:
                 "body_weight_diff": int(diff) if re.fullmatch(r"-?\d+", diff) else None,
             })
 
+        elif kind == "W":
+            # W|レース番号|券種|組番|払戻金|人気  (払戻金)
+            cols += [""] * (6 - len(cols))
+            race_no = _to_int(cols[1])
+            amount = _to_int(cols[4].replace(",", "").replace("円", ""))
+            if race_no is None or amount is None or not cols[2] or not cols[3]:
+                day["errors"].append(f"{line_no}行目: 払戻金の行が読めません")
+                continue
+            day["payouts"].append({"race": race_no, "kind": cols[2], "combo": normalize_combo(cols[2], cols[3]),
+                                   "amount": amount, "popularity": _to_int(cols[5])})
+
         else:
-            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P/O/F のどれでもありません")
+            day["errors"].append(f"{line_no}行目: 先頭が D/R/H/P/O/F/W のどれでもありません")
 
     return day
 

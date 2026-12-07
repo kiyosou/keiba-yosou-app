@@ -768,3 +768,39 @@ form input[type="checkbox"], form input[type="radio"] {
 .rh-name { display: block; white-space: nowrap; font-weight: 600; }
 .rh-sub { display: block; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; }
 .results-table td { vertical-align: middle; }
+
+/* ===== 結果一覧: 買い方の設定 ===== */
+.bet-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.6rem; margin: 1rem 0; padding: 1rem 1.2rem;
+    border: 1px solid var(--border, #ccc); border-radius: 8px; background: var(--surface); }
+.bet-item { display: flex; align-items: center; gap: 0.4rem; }
+.bet-name { font-weight: 800; margin-right: 0.3rem; }
+.bet-form input[type="text"] { width: 6rem; margin: 0; display: inline-block; text-align: center; }
+.bet-form button { margin: 0; }
+.bet-dash { font-weight: 700; }
+.bet-help { flex-basis: 100%; margin: 0; font-size: 0.85rem; }
+.bet-summary { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; align-items: baseline; margin: 0.6rem 0 1rem; font-size: 1.05rem; }
+.bet-cell { text-align: center; font-weight: 800; font-size: 1.1rem; }
+.bet-cell .rh-sub { font-weight: 400; }
+
+/* ===== AI と 自分 の対決 ===== */
+.vs-heading { margin: 1.4rem 0 0.5rem; }
+.vs-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+.vs-box { border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 0.9rem 1.2rem; background: var(--surface); }
+.vs-title { font-weight: 800; font-size: 1.05rem; }
+.vs-rate { font-size: 2rem; font-weight: 800; margin: 0.2rem 0; }
+.vs-line { margin: 0.15rem 0; }
+.bet-cell-wide { min-width: 9rem; }
+.bet-card h3 { margin: 0.2rem 0 0.6rem; font-size: 1.05rem; }
+.bet-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; }
+.ticket-list { list-style: none; padding: 0; margin: 0 0 0.6rem; }
+.ticket-list li { display: flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0; border-bottom: 1px dashed var(--border, #ddd); flex-wrap: wrap; }
+.ticket-list li.ticket-hit { background: rgba(46, 125, 50, 0.08); }
+.ticket-kind { font-weight: 700; min-width: 2.5rem; }
+.ticket-del { margin: 0 0 0 auto; }
+.small-button { padding: 0.2rem 0.6rem; font-size: 0.8rem; margin: 0; }
+.bet-result { font-size: 1.1rem; }
+.bet-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.6rem; }
+.bet-add input[type="text"] { width: 11rem; margin: 0; display: inline-block; }
+.bet-add input[type="number"], .bet-add select { margin: 0; width: auto; display: inline-block; }
+.bet-add button { margin: 0; }
+.ticket-del button { padding: 0.2rem 0.7rem; font-size: 0.8rem; margin: 0; }

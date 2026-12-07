@@ -40,8 +40,56 @@
     {% endif %}
 </div>
 
-{% if n_rated %}
-<p class="muted-text">レーティング1位の単勝: {{ n_win_hit }}/{{ n_rated }} レース ／ 1位-2位の馬連: {{ n_umaren_hit }}/{{ n_rated }} レース(新馬・障害は除く)</p>
+<form method="post" action="/results/bets" class="bet-form">
+    <input type="hidden" name="date" value="{{ date }}">
+    <input type="hidden" name="venue" value="{{ venue }}">
+    <input type="hidden" name="hit" value="{{ hit }}">
+    <div class="bet-item">
+        <span class="bet-name">単勝</span>
+        <input type="text" name="bet_win" value="{{ bets.win }}" placeholder="例: 1">
+        <span class="muted-text">位</span>
+    </div>
+    <div class="bet-item">
+        <span class="bet-name">馬連</span>
+        <input type="text" name="bet_umaren_a" value="{{ bets.umaren_a }}" placeholder="例: 1">
+        <span class="muted-text">位</span>
+        <span class="bet-dash">―</span>
+        <input type="text" name="bet_umaren_b" value="{{ bets.umaren_b }}" placeholder="例: 2,3">
+        <span class="muted-text">位({{ pairs|length }}点)</span>
+    </div>
+    <button type="submit">この買い方で判定する</button>
+    <p class="muted-text bet-help">レーティングの順位で書きます。「1,2」「1-3」のように書けます。馬連は1列目と2列目の組み合わせです(同じ組は1点にまとめます)。</p>
+</form>
+
+{% macro total_box(title, t, note="") %}
+<div class="vs-box">
+    <div class="vs-title">{{ title }}</div>
+    {% if t.races %}
+    <div class="vs-rate {{ 'stat-hit' if t.return >= t.invest else '' }}">{{ t.rate }}</div>
+    <div class="vs-line">{{ "{:,}".format(t.invest) }}円 → {{ "{:,}".format(t["return"]) }}円 <span class="{{ 'stat-hit' if t.profit >= 0 else 'stat-miss' }}">({{ "{:+,}".format(t.profit) }}円)</span></div>
+    <div class="vs-line muted-text">{{ t.races }}レース中 {{ t.hit_races }}レース的中(単勝 {{ t.win_hits }}・馬連 {{ t.umaren_hits }})</div>
+    {% else %}
+    <div class="vs-line muted-text">{{ note or "払戻金が入っているレースがありません" }}</div>
+    {% endif %}
+</div>
+{% endmacro %}
+
+<h3 class="vs-heading">{{ date }} {{ venue }} の成績</h3>
+<div class="vs-row">
+    {{ total_box("AI(" ~ (bets.win and "単勝" ~ bets.win ~ "位" or "") ~ (bets.umaren_a and " 馬連" ~ bets.umaren_a ~ "-" ~ bets.umaren_b ~ "位" or "") ~ ")", ai_total, "新馬・障害を除いた、払戻金があるレースで計算します") }}
+    {{ total_box("自分", my_total, "このページのレースで、まだ買い目を登録していません") }}
+</div>
+{% if vs_me.races %}
+<p class="muted-text">自分が買った{{ vs_me.races }}レースだけで比べると: AI {{ vs_ai.rate }} ／ 自分 {{ vs_me.rate }}</p>
+{% endif %}
+
+<h3 class="vs-heading">対決(全期間・自分が買ったレースだけ)</h3>
+<div class="vs-row">
+    {{ total_box("AI", all_ai, "自分の買い目を登録したレースがまだありません") }}
+    {{ total_box("自分", all_me, "レーティングのレース画面の下で、自分の買い目を登録できます") }}
+</div>
+{% if not has_payouts and rows %}
+<p class="muted-text">このページのレースは払戻金がまだ入っていないので、的中(○×)だけ出しています。結果ファイルに払戻金(W行)を入れて取り込むと、回収率が出ます。</p>
 {% endif %}
 
 {% if rows %}
@@ -50,7 +98,7 @@
     <thead>
         <tr>
             <th>R</th><th>レース</th><th>1着</th><th>2着</th><th>3着</th><th>勝ち時計</th>
-            <th>レーティング上位<br><span class="th-sub">(着順)</span></th><th>単勝</th><th>馬連</th>
+            <th>レーティング上位<br><span class="th-sub">(着順)</span></th><th>AI</th><th>自分</th>
         </tr>
     </thead>
     <tbody>
@@ -68,11 +116,23 @@
             <td class="num-cell">{{ r.win_time or "-" }}</td>
             <td class="wrap-cell">
                 {% for t in r.top %}
-                <div class="result-horse">{{ uma(t.umaban, t.waku, r.field_size) }}<span><span class="rh-name">{{ t.name }}</span><span class="rh-sub">{{ loop.index }}位 → <strong class="{{ 'stat-hit' if t.finish and t.finish <= 3 else '' }}">{{ t.finish ~ "着" if t.finish else "-" }}</strong></span></span></div>
+                <div class="result-horse">{{ uma(t.umaban, t.waku, r.field_size) }}<span><span class="rh-name">{{ t.name }}</span><span class="rh-sub">{{ t.rank }}位 → <strong class="{{ 'stat-hit' if t.finish and t.finish <= 3 else '' }}">{{ t.finish ~ "着" if t.finish else "-" }}</strong></span></span></div>
                 {% else %}<span class="muted-text">対象外</span>{% endfor %}
             </td>
-            <td class="{{ 'stat-hit' if r.win_hit else 'stat-miss' }}">{% if r.win_hit is none %}-{% else %}{{ "○" if r.win_hit else "×" }}{% endif %}</td>
-            <td class="{{ 'stat-hit' if r.umaren_hit else 'stat-miss' }}">{% if r.umaren_hit is none %}-{% else %}{{ "○" if r.umaren_hit else "×" }}{% endif %}</td>
+            <td class="bet-cell-wide">
+                {% if r.ai %}
+                <div>単勝 {% set k = r.ai.kinds.get("単勝") %}{% if k %}<span class="{{ 'stat-hit' if k.hit else 'stat-miss' }}">{{ "○" if k.hit else "×" }}</span>{% else %}-{% endif %}
+                     馬連 {% set k = r.ai.kinds.get("馬連") %}{% if k %}<span class="{{ 'stat-hit' if k.hit else 'stat-miss' }}">{{ "○" if k.hit else "×" }}</span>{% else %}-{% endif %}</div>
+                {% for h in r.ai.hits %}<div class="rh-sub">{{ h.kind }} {{ h.combo }}({{ h.label }}) {{ "{:,}".format(h.pay) }}円</div>{% endfor %}
+                {% if r.ai["return"] is not none %}<div class="rh-sub">{{ r.ai.invest }}円 → <strong>{{ "{:,}".format(r.ai["return"]) }}円</strong></div>{% endif %}
+                {% else %}-{% endif %}
+            </td>
+            <td class="bet-cell-wide">
+                {% if r.me %}
+                {% for t in r.me.bets %}<div class="rh-sub">{{ t.kind }} {{ t.combo }} {{ "{:,}".format(t.amount) }}円</div>{% endfor %}
+                {% if r.me["return"] is not none %}<div>{{ "{:,}".format(r.me.invest) }}円 → <strong class="{{ 'stat-hit' if r.me.hit }}">{{ "{:,}".format(r.me["return"]) }}円</strong></div>{% endif %}
+                {% else %}<a class="btn-link small" href="/rating/race/{{ r.race.id }}#my-bets">登録</a>{% endif %}
+            </td>
         </tr>
         {% if r.memo %}<tr><td></td><td colspan="8" class="wrap-cell muted-text">回顧メモ: {{ r.memo }}</td></tr>{% endif %}
     {% endfor %}

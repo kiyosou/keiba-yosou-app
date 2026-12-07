@@ -152,3 +152,26 @@ class RunRecord(SQLModel, table=True):
     weight: float | None = None
     popularity: int | None = None
     source: str = ""           # 出走表 / 結果
+
+
+# ---------------------------------------------------------------------------
+# 払戻金と、自分の買い目
+# ---------------------------------------------------------------------------
+class Payout(SQLModel, table=True):
+    """レースの払戻金(100円あたり)。結果の取り込み(W行)で入る。"""
+    id: int | None = Field(default=None, primary_key=True)
+    race_id: int = Field(index=True)
+    kind: str = ""             # 単勝 / 複勝 / 枠連 / ワイド / 馬連 / 馬単 / 3連複 / 3連単
+    combo: str = ""            # 「11」「11-12」など(馬連・ワイド・3連複は小さい番号から)
+    amount: int = 0            # 100円あたりの払戻金
+    popularity: int | None = None
+
+
+class MyBet(SQLModel, table=True):
+    """自分で買った(買う)馬券。1点につき1行。"""
+    id: int | None = Field(default=None, primary_key=True)
+    race_id: int = Field(index=True)
+    kind: str = ""             # 単勝 / 馬連
+    combo: str = ""            # 単勝「11」、馬連「4-11」(小さい番号から)
+    amount: int = 100          # 買った金額(円)
+    created_at: str = ""

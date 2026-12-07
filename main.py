@@ -1,5 +1,7 @@
 from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import OperationalError
 
 from database import create_db_and_tables
 from templates import templates
@@ -23,6 +25,24 @@ def on_startup():
                 print(f"[台帳] 過去走 {n} 件を馬の台帳に移しました")
         except Exception as e:
             print(f"[警告] 馬の台帳への移し替えに失敗しました: {e}")
+
+@app.exception_handler(OperationalError)
+def db_unreachable(request: Request, exc: OperationalError):
+    """データベース(Neon)につながらないとき、長いエラーの代わりに分かりやすい画面を出す。
+    PCのネットがつながっていない・スリープ明けなどで起きる。"""
+    print(f"[接続エラー] データベースにつながりませんでした: {request.url.path}")
+    html = """<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>接続エラー</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body style="padding:2rem;font-family:sans-serif;">
+<h1>データベースにつながりませんでした</h1>
+<p>インターネットの接続が切れているか、スリープから戻った直後の可能性があります。</p>
+<p>ネットがつながっているか確認して、少し待ってから「もう一度読み込む」を押してください。</p>
+<p style="display:flex;gap:0.6rem;">
+<a class="btn-link" href="javascript:location.reload()">もう一度読み込む</a>
+<a class="btn-link" href="/">ホームへ</a></p>
+</body></html>"""
+    return HTMLResponse(html, status_code=503)
+
 
 @app.get("/")
 def home(request: Request):
