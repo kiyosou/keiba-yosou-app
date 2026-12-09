@@ -62,7 +62,7 @@
     </table>
 
     <h3>学習した重みと、おすすめの点数</h3>
-    <p class="muted-text">能力値10点あたりの重み: {{ view.weights.ability }} ／ バイアス w₀: {{ view.weights.bias }}</p>
+    <p class="muted-text">能力値10点あたりの重み{% if view.weights.ability_relative %}(レースの平均との差で計算){% endif %}: {{ view.weights.ability }} ／ バイアス w₀: {{ view.weights.bias }}</p>
     {% if view.suggested %}
     <div class="wide-table">
     <table>

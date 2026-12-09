@@ -669,9 +669,11 @@ def rate_horse(entry: dict, runs: list[dict], race: dict, field_styles: list[str
             "rule_sum": round(rule_sum, 1), "manual": manual or 0.0, "total": total}
 
 
-def model_probability(weights: dict, ability_value: float, feats: dict) -> float:
-    """学習した重みで「3着以内に来る確率」を出す(ロジスティック回帰 = シグモイド(Σwx))。"""
-    u = weights.get("bias", 0.0) + weights.get("ability", 0.0) * (ability_value - 60) / 10
+def model_probability(weights: dict, ability_value: float, feats: dict, race_mean: float = 60.0) -> float:
+    """学習した重みで「3着以内に来る確率」を出す(ロジスティック回帰 = シグモイド(Σwx))。
+    新しい学習では、能力値を「そのレースの平均との差」で使う。"""
+    base = race_mean if weights.get("ability_relative") else 60.0
+    u = weights.get("bias", 0.0) + weights.get("ability", 0.0) * (ability_value - base) / 10
     for k, v in feats.items():
         u += weights.get(k, 0.0) * v
     return 1 / (1 + math.exp(-max(-30, min(30, u))))

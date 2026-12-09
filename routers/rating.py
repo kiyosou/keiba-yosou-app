@@ -277,8 +277,9 @@ def rating_race(request: Request, race_id: int):
         learn = latest_learn(session)
         weights = json.loads(learn.weights_json) if learn and learn.weights_json else None
         if weights:
+            mean = sum(r["ability"]["value"] for r in rows) / len(rows) if rows else 60
             for r in rows:
-                r["prob"] = round(R.model_probability(weights, r["ability"]["value"], r["features"]) * 100)
+                r["prob"] = round(R.model_probability(weights, r["ability"]["value"], r["features"], mean) * 100)
         finishes = finishes_for_race(session, race, data)
         for r in rows:
             r["finish"] = finishes.get(r["horse"].name)
@@ -581,11 +582,15 @@ def build_dataset(session, s: dict) -> list[dict]:
         rows = [r for r in rate_race(session, race, s, standard_table, verdicts, data=rd) if r["horse"].id in entry_ids]
         if len(rows) < 4:
             continue
+        race_mean = sum(r["ability"]["value"] for r in rows) / len(rows)
         samples = []
         for r in rows:
             f = finishes.get(r["horse"].name)
             t = 1 if f is not None and f <= 3 else 0
-            x = [1.0, (r["ability"]["value"] - 60) / 10] + [r["features"][k] for k in R.RULE_KEYS]
+            # 能力値は「そのレースの平均との差」で入れる。
+            # 絶対値だとGⅠの馬(90点台)も未勝利の馬(40点台)も同じように3頭が3着以内に来るので、
+            # 能力値がほとんど効かない(重みが小さすぎる)と学習されてしまう。
+            x = [1.0, (r["ability"]["value"] - race_mean) / 10] + [r["features"][k] for k in R.RULE_KEYS]
             samples.append({"x": x, "t": t, "total": r["total"]})
         if sum(sm["t"] for sm in samples) == 0:
             continue
@@ -643,6 +648,7 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
 
         keys = ["bias", "ability"] + R.RULE_KEYS
         weights = {k: round(v, 4) for k, v in zip(keys, w)}
+        weights["ability_relative"] = 1     # 能力値は「レースの平均との差」で学習した印
 
         # 重みを「能力値何点ぶんか」に直す: 能力値10点あたりの重みが w_ability なので、点 = wᵢ ÷ w_ability × 10
         suggested = {}
