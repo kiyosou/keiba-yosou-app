@@ -708,6 +708,7 @@ def _rank_metrics(races: list[dict], scores_of) -> dict:
 
 
 EV_THRESHOLDS = (0.8, 0.9, 1.0, 1.1, 1.2, 1.5)
+MARKET_LAMBDA = 0.3      # オッズ+ルールのモデルの正則化の強さ
 
 
 def _ev_backtest(races: list[dict], probs_of, thresholds=EV_THRESHOLDS) -> list[dict]:
@@ -827,7 +828,11 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
         m_train = [{"X": L.with_market(d["X"], d["odds"]), "order": d["order"]} for d in train if all(d["odds"])]
         market = None
         if len(m_train) >= 30:
-            m_res = L.train_clogit(m_train, lam=max(lam_v, 0.02), alpha=alpha_v, epochs=epochs_v)
+            # オッズの重みは 1 に固定(=オッズはそのまま信じる)。ルールは「オッズとのずれ」だけを学ぶ。
+            # ずれは強めの正則化(0.3)で 0 に寄せ、データがはっきり示すルールだけが動くようにする
+            # (弱いと、テスト期間でオッズより当たらなくなった = 学習データに合わせすぎ)。
+            m_res = L.train_clogit(m_train, lam=MARKET_LAMBDA, alpha=alpha_v, epochs=epochs_v,
+                                   prior=[1.0] + [0.0] * len(keys), frozen=(0,))
             mw = m_res["w"]
             market = {"market": round(mw[0], 4)}
             market.update({k: round(v, 4) for k, v in zip(keys, mw[1:])})

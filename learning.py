@@ -204,25 +204,31 @@ def _sparse_loss_grad(w, race, grad):
     return loss
 
 
-def clogit_loss(w, races, lam):
+def clogit_loss(w, races, lam, prior=None):
     sp = races if races and "rows" in races[0] else _sparse(races)
     total = sum(_sparse_loss_grad(w, r, None) for r in sp)
-    return total / max(1, len(sp)) + lam / 2 * sum(wi * wi for wi in w)
+    prior = prior or [0.0] * len(w)
+    return total / max(1, len(sp)) + lam / 2 * sum((wi - p) ** 2 for wi, p in zip(w, prior))
 
 
 def train_clogit(races: list[dict], lam: float = 0.01, alpha: float = 0.05, beta: float = 0.9,
-                 epochs: int = 100, batch_size: int = 16, n_inits: int = 1, seed: int = 0) -> dict:
+                 epochs: int = 100, batch_size: int = 16, n_inits: int = 1, seed: int = 0,
+                 prior: list[float] | None = None, frozen: tuple = ()) -> dict:
     """races: [{"X": [[特徴…], …], "order": [1着の馬の番号, 2着, 3着]}, …]
     ミニバッチ勾配降下法 + モーメンタム法(ロジスティック回帰と同じやり方)で w を学習する。
-    条件付きロジットの損失は「お椀型」(凸)なので、どこから始めても同じ答えに近づく → 初期値は1回で十分。"""
+    条件付きロジットの損失は「お椀型」(凸)なので、どこから始めても同じ答えに近づく → 初期値は1回で十分。
+    prior: 重みを「0」ではなく「この値」に近づける(正則化の中心)。オッズ+ルールのモデルでは
+    オッズの重みを 1(=オッズをそのまま信じる)に置き、ルールはデータがはっきり示すときだけ動かす。"""
     n = len(races[0]["X"][0])
+    prior = prior or [0.0] * n
     sp = _sparse(races)
     rng = random.Random(seed)
     best = None
     for init in range(n_inits):
-        w = [rng.uniform(-0.05, 0.05) for _ in range(n)]
+        w = [p if i in frozen else p + rng.uniform(-0.05, 0.05) for i, p in enumerate(prior)]
         v = [0.0] * n
         order = list(range(len(sp)))
+        avg, n_avg = [0.0] * n, 0        # 後半の重みの平均(ミニバッチのぶれを打ち消す)
         for epoch in range(epochs):
             rng.shuffle(order)
             for start in range(0, len(order), batch_size):
@@ -231,10 +237,18 @@ def train_clogit(races: list[dict], lam: float = 0.01, alpha: float = 0.05, beta
                 for d in batch:
                     _sparse_loss_grad(w, sp[d], grad)
                 for i in range(n):
-                    g = grad[i] / len(batch) + lam * w[i]
+                    if i in frozen:          # 固定する重み(オッズの重みを 1 のままにする、など)
+                        continue
+                    g = grad[i] / len(batch) + lam * (w[i] - prior[i])
                     v[i] = -alpha * g + beta * v[i]
                     w[i] += v[i]
-        final = clogit_loss(w, sp, lam)
+            if epoch >= epochs // 2:
+                n_avg += 1
+                for i in range(n):
+                    avg[i] += (w[i] - avg[i]) / n_avg
+        if n_avg:
+            w = avg
+        final = clogit_loss(w, sp, lam, prior)
         if best is None or final < best["loss"]:
             best = {"w": w, "loss": final, "init": init}
     return best
