@@ -162,7 +162,7 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
     # 循環 import を避けるため、ここで読む
     from rating_models import HorseLive, MyBet
     from routers.rating import (ensure_settings, load_standard_table, load_verdicts, rate_race,
-                                finishes_for_race, unrated_race_ids)
+                                unrated_race_ids, RaceData)
 
     with Session(engine) as session:
         bets = load_bets(session)
@@ -170,8 +170,8 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         show_n = max([3] + bets["win"] + bets["umaren_a"] + bets["umaren_b"])
 
         # 結果があるレースだけを対象にする
-        done_ids = set(session.exec(select(ActualResult.race_id)).all())
-        done_ids |= set(session.exec(select(RaceResult.race_id)).all())
+        done_ids = set(session.exec(select(ActualResult.race_id).distinct()).all())
+        done_ids |= set(session.exec(select(RaceResult.race_id).distinct()).all())
         races_all = session.exec(select(Race).where(Race.id.in_(list(done_ids)))).all() if done_ids else []
         dates = sorted({r.date for r in races_all}, reverse=True)
         if date not in dates:
@@ -181,6 +181,7 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         if venue not in venues:
             venue = venues[0] if venues else ""
         races = sorted([r for r in day_races if r.venue == venue], key=lambda r: r.race_number)
+        data = RaceData(session, races)     # 表示するレースの分をまとめて読む
 
         s = ensure_settings(session)
         table = load_standard_table(session)
@@ -190,8 +191,8 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         payouts = load_payouts(session, ids)
         mine = load_my_bets(session, ids)
 
-        def ranked_horses(race, finishes, by_name, lives):
-            rated = rate_race(session, race, s, table, verdicts)
+        def ranked_horses(race, finishes, lives, data):
+            rated = rate_race(session, race, s, table, verdicts, data=data)
             out = []
             for i, r in enumerate(rated):
                 h = r["horse"]
@@ -205,13 +206,11 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         ai_total, my_total = _new_total(), _new_total()
         vs_ai, vs_me = _new_total(), _new_total()        # 自分が買ったレースだけで比べる
         for race in races:
-            finishes = finishes_for_race(session, race)
-            horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
+            finishes = data.finishes(race)
+            horses = data.horses.get(race.id, [])
             by_name = {h.name: h for h in horses}
-            hids = [h.id for h in horses]
-            lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(hids))).all()} if hids else {}
-            times = {a.horse_name: a.time for a in session.exec(
-                select(ActualResult).where(ActualResult.race_id == race.id)).all()}
+            lives = data.lives
+            times = {a.horse_name: a.time for a in data.actual.get(race.id, [])}
 
             def horse_info(name, finish=None):
                 h = by_name.get(name)
@@ -228,7 +227,7 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
 
             top, ai = [], None
             if race.id not in no_rating and horses:
-                ranked = ranked_horses(race, finishes, by_name, lives)
+                ranked = ranked_horses(race, finishes, lives, data)
                 top = ranked[:show_n]
                 tickets = ai_tickets({h["rank"]: h for h in ranked}, bets)
                 if tickets:
@@ -253,7 +252,7 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
                     _add_total(vs_ai, ai)
                     _add_total(vs_me, me)
 
-            memo = session.exec(select(RaceResult).where(RaceResult.race_id == race.id)).first()
+            memo = data.race_results.get(race.id)
             rows.append({
                 "race": race, "podium": podium, "field_size": len(horses),
                 "win_time": times.get(winner["name"], "") if winner else "",
@@ -267,17 +266,16 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         if my_race_ids:
             all_pay = load_payouts(session, my_race_ids)
             all_mine = load_my_bets(session, my_race_ids)
-            for rid in my_race_ids:
-                race = session.get(Race, rid)
-                if not race or rid not in all_pay:
-                    continue
+            my_races = [r for r in session.exec(select(Race).where(Race.id.in_(my_race_ids))).all() if r.id in all_pay]
+            all_data = RaceData(session, [r for r in my_races if r.id not in no_rating])
+            for race in my_races:
+                rid = race.id
                 m = settle(my_tickets(all_mine[rid]), all_pay[rid])
                 _add_total(all_me, m)
                 if rid in no_rating:
                     continue
-                finishes = finishes_for_race(session, race)
-                hs = session.exec(select(Horse).where(Horse.race_id == rid)).all()
-                ranked = ranked_horses(race, finishes, {h.name: h for h in hs}, {})
+                finishes = all_data.finishes(race)
+                ranked = ranked_horses(race, finishes, {}, all_data)
                 t = ai_tickets({h["rank"]: h for h in ranked}, bets)
                 if t:
                     _add_total(all_ai, settle(t, all_pay[rid]))

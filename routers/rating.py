@@ -91,32 +91,108 @@ def latest_learn(session):
     return session.exec(select(LearnRun).order_by(LearnRun.id.desc())).first()
 
 
-def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict | None = None) -> list[dict]:
-    """レースの全馬の合計点と内訳を、合計点の高い順に返す。"""
-    info = session.get(RaceInfo, race.id)
+class RaceData:
+    """いくつかのレースの計算に必要なデータを、まとめて読んでおく。
+    データベース(Neon)はアメリカにあり、1回の問い合わせに時間がかかるので、
+    レースごと・馬ごとに何度も問い合わせず、テーブルごとに1回で読む。"""
+
+    def __init__(self, session, races: list):
+        from rating_models import RunRecord
+        races = [r for r in races if r]
+        self.races = {r.id: r for r in races}
+        ids = list(self.races) or [-1]
+        self.info = {i.race_id: i for i in session.exec(select(RaceInfo).where(RaceInfo.race_id.in_(ids))).all()}
+        self.course = {c.race_id: c for c in session.exec(select(RaceCourse).where(RaceCourse.race_id.in_(ids))).all()}
+
+        # 同じ日・同じ競馬場のレース(トラックバイアスの計算に、前のレースの結果を使う)
+        dates = sorted({r.date for r in races}) or [""]
+        venues = sorted({r.venue for r in races}) or [""]
+        keys = {(r.date, r.venue) for r in races}
+        self.day_races = [r for r in session.exec(select(Race).where(Race.date.in_(dates), Race.venue.in_(venues))
+                                                  .order_by(Race.race_number)).all()
+                          if (r.date, r.venue) in keys]
+        all_ids = list({r.id for r in self.day_races} | set(self.races)) or [-1]
+
+        self.horses: dict[int, list] = {}
+        for h in session.exec(select(Horse).where(Horse.race_id.in_(all_ids))).all():
+            self.horses.setdefault(h.race_id, []).append(h)
+        hids = [h.id for rid in self.races for h in self.horses.get(rid, [])] or [-1]
+        self.entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(hids))).all()}
+        self.manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(hids))).all()}
+        self.lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(hids))).all()}
+        self.stables = {x.horse_id: x.stable for x in session.exec(select(HorseStable).where(HorseStable.horse_id.in_(hids))).all()}
+
+        self.actual: dict[int, list] = {}
+        for a in session.exec(select(ActualResult).where(ActualResult.race_id.in_(all_ids))).all():
+            self.actual.setdefault(a.race_id, []).append(a)
+        self.race_results = {rr.race_id: rr for rr in session.exec(select(RaceResult).where(RaceResult.race_id.in_(ids))).all()}
+        bias_keys = list({bias_key(r.date, r.venue, sf) for r in races for sf in ("芝", "ダート")}) or [""]
+        self.day_bias_rows = {b.key: b for b in session.exec(select(DayBias).where(DayBias.key.in_(bias_keys))).all()}
+
+        # 走りの記録(台帳): 出てくる馬の分を全部読んで、レースごとに「その日より前」だけ使う
+        names = list({h.name for rid in self.races for h in self.horses.get(rid, []) if h.name})
+        latest = max(dates)
+        self.runs: dict[str, list] = {}
+        if names:
+            for r in session.exec(select(RunRecord).where(RunRecord.horse_name.in_(names), RunRecord.date < latest)
+                                  .order_by(RunRecord.date.desc())).all():
+                self.runs.setdefault(r.horse_name, []).append(r)
+
+    def runs_before(self, names: list[str], before_date: str, limit: int = 8) -> dict:
+        result = {}
+        for n in set(names):
+            if not n:
+                continue
+            lst = []
+            for r in self.runs.get(n, []):
+                if r.date >= before_date:
+                    continue
+                lst.append({"date": r.date, "venue": r.venue, "class_text": r.class_text, "finish": r.finish,
+                            "field_size": r.field_size, "surface": r.surface, "distance": r.distance,
+                            "going": r.going, "time_str": r.time_str, "time_seconds": r.time_seconds,
+                            "corners": r.corners, "final_3f": r.final_3f, "jockey": r.jockey,
+                            "weight": r.weight, "popularity": r.popularity})
+                if len(lst) >= limit:
+                    break
+            result[n] = lst
+        return result
+
+    def finishes(self, race) -> dict:
+        result = {a.horse_name: a.finish_position for a in self.actual.get(race.id, [])}
+        if result:
+            return result
+        rr = self.race_results.get(race.id)
+        if rr:
+            return {rr.first_place: 1, rr.second_place: 2, rr.third_place: 3}
+        return {}
+
+
+def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict | None = None,
+              data: "RaceData | None" = None) -> list[dict]:
+    """レースの全馬の合計点と内訳を、合計点の高い順に返す。
+    たくさんのレースを計算するときは、RaceData でまとめて読んだものを data に渡すと速い。"""
+    if data is None or race.id not in data.races:
+        data = RaceData(session, [race])
+    info = data.info.get(race.id)
     race_d = {"date": race.date, "venue": race.venue, "surface": race.surface, "distance": race.distance,
               "going": race.track_condition, "condition": (info.condition if info and info.condition else race.race_name)}
-    rc = session.get(RaceCourse, race.id)
+    rc = data.course.get(race.id)
     race_d["inout"] = rc.inout if rc else ""
-    bias = day_bias(session, race)
+    bias = day_bias(session, race, data)
     race_d["bias_front"] = bias["front"]
     race_d["bias_inner"] = bias["inner"]
-    horses = session.exec(select(Horse).where(Horse.race_id == race.id)).all()
-    ids = [h.id for h in horses]
-    entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(ids))).all()} if ids else {}
+    horses = data.horses.get(race.id, [])
+    entries, manuals, lives, stables = data.entries, data.manuals, data.lives, data.stables
     if verdicts is None:
         verdicts = load_verdicts(session)
     # 走りの記録(台帳)から、このレースより前の走りを新しい順に読む
-    by_name = runs_before(session, [h.name for h in horses], race.date)
+    by_name = data.runs_before([h.name for h in horses], race.date)
     runs_by_horse: dict[int, list] = {}
     for h in horses:
         runs = by_name.get(h.name, [])
         for run in runs:
             run["verdict"] = verdicts.get(verdict_key(h.name, run["date"]), "")
         runs_by_horse[h.id] = runs
-    manuals = {m.horse_id: m for m in session.exec(select(RatingManual).where(RatingManual.horse_id.in_(ids))).all()} if ids else {}
-    lives = {l.horse_id: l for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(ids))).all()} if ids else {}
-    stables = {x.horse_id: x.stable for x in session.exec(select(HorseStable).where(HorseStable.horse_id.in_(ids))).all()} if ids else {}
     styles = [h.running_style for h in horses]
 
     rows = []
@@ -137,8 +213,10 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     return rows
 
 
-def finishes_for_race(session, race: Race) -> dict:
+def finishes_for_race(session, race: Race, data: "RaceData | None" = None) -> dict:
     """馬名 → 着順。結果(ActualResult)が無ければ、結果入力の1〜3着だけ使う。"""
+    if data is not None and race.id in data.races:
+        return data.finishes(race)
     result = {a.horse_name: a.finish_position
               for a in session.exec(select(ActualResult).where(ActualResult.race_id == race.id)).all()}
     if result:
@@ -193,18 +271,20 @@ def rating_race(request: Request, race_id: int):
         if not race:
             return HTMLResponse("レースが見つかりません", status_code=404)
         s = ensure_settings(session)
-        rows = rate_race(session, race, s, load_standard_table(session))
-        info = session.get(RaceInfo, race.id)
+        data = RaceData(session, [race])
+        rows = rate_race(session, race, s, load_standard_table(session), data=data)
+        info = data.info.get(race.id)
         learn = latest_learn(session)
         weights = json.loads(learn.weights_json) if learn and learn.weights_json else None
         if weights:
             for r in rows:
                 r["prob"] = round(R.model_probability(weights, r["ability"]["value"], r["features"]) * 100)
-        finishes = finishes_for_race(session, race)
+        finishes = finishes_for_race(session, race, data)
         for r in rows:
             r["finish"] = finishes.get(r["horse"].name)
         # 前後のレースへのリンク
-        hidden = unrated_race_ids(session) - {race.id}
+        unrated = unrated_race_ids(session)
+        hidden = unrated - {race.id}
         same_day = [r for r in session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue)
                                              .order_by(Race.race_number)).all() if r.id not in hidden]
         idx = [r.id for r in same_day].index(race.id)
@@ -218,11 +298,11 @@ def rating_race(request: Request, race_id: int):
             cands = [o for o in others if o.venue == v]
             other_venues.append(min(cands, key=lambda o: abs(o.race_number - race.race_number)))
         goings = day_goings(session, race.date, race.venue, upto_race_number=race.race_number)
-        bias = day_bias(session, race)
+        bias = day_bias(session, race, data)
         odds_time = max((r["live"].updated_at for r in rows if r["live"] and r["live"].updated_at), default="")
         # 買い目: AI(レーティングの順位で決めた買い方)と自分
         from bets import load_bets, ai_tickets, load_payouts, load_my_bets, my_tickets, settle
-        rated_race = race.id not in unrated_race_ids(session)
+        rated_race = race.id not in unrated
         rank_map = {i + 1: {"umaban": r["horse"].umaban, "name": r["horse"].name} for i, r in enumerate(rows)}
         by_umaban = {r["horse"].umaban: r["horse"].name for r in rows if r["horse"].umaban}
         pay = load_payouts(session, [race.id]).get(race.id)
@@ -255,22 +335,20 @@ def bias_key(date: str, venue: str, surface: str) -> str:
     return f"{date}|{venue}|{surface_group(surface)}"
 
 
-def day_bias(session, race: Race) -> dict:
+def day_bias(session, race: Race, data: "RaceData | None" = None) -> dict:
     """このレースより前の、同じ日・同じ競馬場・同じ馬場(芝/ダート)のレース結果からトラックバイアスを出す。
     自分で設定していれば、そちらを使う。障害戦は使わない。"""
+    if data is None or race.id not in data.races:
+        data = RaceData(session, [race])
     group = surface_group(race.surface)
-    manual = session.get(DayBias, bias_key(race.date, race.venue, race.surface))
-    prior = [r for r in session.exec(select(Race).where(Race.date == race.date, Race.venue == race.venue,
-                                                        Race.race_number < race.race_number)
-                                     .order_by(Race.race_number)).all()
-             if surface_group(r.surface) == group and "障害" not in (r.race_name or "")]
+    manual = data.day_bias_rows.get(bias_key(race.date, race.venue, race.surface))
+    prior = [r for r in data.day_races
+             if r.date == race.date and r.venue == race.venue and r.race_number < race.race_number
+             and surface_group(r.surface) == group and "障害" not in (r.race_name or "")]
     races = []
     if prior:
-        ids = [r.id for r in prior]
-        results: dict[int, list] = {}
-        for a in session.exec(select(ActualResult).where(ActualResult.race_id.in_(ids))).all():
-            results.setdefault(a.race_id, []).append(a)
-        wakus = {(h.race_id, h.name): h.waku for h in session.exec(select(Horse).where(Horse.race_id.in_(ids))).all()}
+        results = {r.id: data.actual.get(r.id, []) for r in prior}
+        wakus = {(h.race_id, h.name): h.waku for r in prior for h in data.horses.get(r.id, [])}
         for r in prior:
             res = results.get(r.id)
             if not res:
@@ -419,11 +497,11 @@ def rating_check(request: Request, date: str = ""):
         verdicts = load_verdicts(session)
         items = []
         skip = unrated_race_ids(session)
-        for race in session.exec(select(Race).where(Race.date == date)
-                                 .order_by(Race.venue, Race.race_number)).all():
-            if race.id in skip:
-                continue
-            for row in rate_race(session, race, s, standard_table, verdicts):
+        day = [r for r in session.exec(select(Race).where(Race.date == date)
+                                       .order_by(Race.venue, Race.race_number)).all() if r.id not in skip]
+        data = RaceData(session, day)      # その日のレースの分をまとめて読む
+        for race in day:
+            for row in rate_race(session, race, s, standard_table, verdicts, data=data):
                 for p in row["ability"]["perfs"]:
                     if p["loss"] in ("check", "furi", "chikara"):
                         run = p["run"]
@@ -494,13 +572,13 @@ def build_dataset(session, s: dict) -> list[dict]:
     entry_ids = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
     verdicts = load_verdicts(session)
     skip = unrated_race_ids(session)
-    for race in session.exec(select(Race).order_by(Race.date, Race.race_number)).all():
-        if race.id in skip:
-            continue
-        finishes = finishes_for_race(session, race)
+    races = [r for r in session.exec(select(Race).order_by(Race.date, Race.race_number)).all() if r.id not in skip]
+    rd = RaceData(session, races)      # 全レースの分をまとめて読む
+    for race in races:
+        finishes = rd.finishes(race)
         if not finishes:
             continue
-        rows = [r for r in rate_race(session, race, s, standard_table, verdicts) if r["horse"].id in entry_ids]
+        rows = [r for r in rate_race(session, race, s, standard_table, verdicts, data=rd) if r["horse"].id in entry_ids]
         if len(rows) < 4:
             continue
         samples = []
