@@ -46,16 +46,17 @@
 <div class="card rec-card">
     <h2>回収率</h2>
     <table class="rec-table">
-        <thead><tr><th></th><th>AI</th><th>自分</th></tr></thead>
+        <thead><tr><th></th><th>AI<br><span class="th-sub">(予想を固定)</span></th><th>AI<br><span class="th-sub">(今の設定)</span></th><th>自分</th></tr></thead>
         <tbody>
         {% for row in summary %}
-            <tr class="{{ 'rec-main' if loop.first }}"><td>{{ row.label }}</td><td>{{ cell(row.ai) }}</td><td>{{ cell(row.me) }}</td></tr>
+            <tr class="{{ 'rec-main' if loop.first }}"><td>{{ row.label }}</td><td>{{ cell(row.fixed) }}</td><td>{{ cell(row.ai) }}</td><td>{{ cell(row.me) }}</td></tr>
         {% endfor %}
         {% if vs_all_me.races %}
-            <tr class="rec-vs"><td>自分が買ったレースだけ(全期間)</td><td>{{ cell(vs_all_ai) }}</td><td>{{ cell(vs_all_me) }}</td></tr>
+            <tr class="rec-vs"><td>自分が買ったレースだけ(全期間)</td><td>{{ cell(vs_all_fixed) }}</td><td>{{ cell(vs_all_ai) }}</td><td>{{ cell(vs_all_me) }}</td></tr>
         {% endif %}
         </tbody>
     </table>
+    <p class="muted-text">「予想を固定」は、結果を取り込んだときの順位をそのまま使います(あとで点数や学習を変えても変わりません)。買い方(単勝○位・馬連○位―○位)は今の設定で数えます。</p>
 </div>
 
 {% if rows %}
@@ -64,7 +65,7 @@
     <thead>
         <tr>
             <th>R</th><th>レース</th><th>1着</th><th>2着</th><th>3着</th><th>勝ち時計</th>
-            <th>レーティング上位<br><span class="th-sub">(着順)</span></th><th>AI</th><th>自分</th>
+            <th>レーティング上位<br><span class="th-sub">(着順・🔒は固定した予想)</span></th><th>AI</th><th>自分</th>
         </tr>
     </thead>
     <tbody>
@@ -81,6 +82,7 @@
             {% endfor %}
             <td class="num-cell">{{ r.win_time or "-" }}</td>
             <td class="wrap-cell">
+                {% if r.fixed %}<div class="rh-sub">🔒 固定した予想</div>{% endif %}
                 {% for t in r.top %}
                 <div class="result-horse">{{ uma(t.umaban, t.waku, r.field_size) }}<span><span class="rh-name">{{ t.name }}</span><span class="rh-sub">{{ t.rank }}位 → <strong class="{{ 'stat-hit' if t.finish and t.finish <= 3 else '' }}">{{ t.finish ~ "着" if t.finish else "-" }}</strong></span></span></div>
                 {% else %}<span class="muted-text">対象外</span>{% endfor %}

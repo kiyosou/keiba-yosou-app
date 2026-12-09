@@ -60,13 +60,40 @@ async def results_import(request: Request, raw_text: str = Form(""),
 
 
 def run_results(job: dict, session, days: list[dict]):
+    done = []
     for day in days:
+        if job.get("cancel"):
+            break
         group = {"day_label": f"{day['date']} {day['venue']}", "results": []}
         job["groups"].append(group)
         if day["finishes"]:
             _save_finishes(session, job, group, day)
         if day["payouts"]:
             _save_payouts(session, group, day)
+        done.append(day)
+    _snapshot_ai(session, job, done)      # 中止したときも、入れ終わった日の分は予想を記録する
+
+
+def _snapshot_ai(session, job: dict, days: list[dict]):
+    """結果を入れたレースの、AIの予想(レーティングの順位)を今の設定で記録する(記録済みのレースはそのまま)。
+    あとから設定や学習を変えても、結果一覧の「AI(予想を固定)」の回収率が変わらないようにするため。"""
+    from snapshot import make_snapshots
+    keys = {(d["date"], d["venue"]) for d in days if d["finishes"]}
+    if not keys:
+        return
+    job["message"] = "AIの予想を記録しています"
+    ids = []
+    for date, venue in keys:
+        ids += [r.id for r in session.exec(select(Race).where(Race.date == date, Race.venue == venue)).all()]
+    try:
+        n = make_snapshots(session, ids)
+        if n:
+            job["groups"].append({"day_label": "AIの予想", "results": [
+                {"race_id": None, "label": "予想の記録", "status": f"{n}レースの順位を記録しました(あとで設定を変えても変わりません)", "horses": []}]})
+    except Exception as e:      # 記録に失敗しても、結果の取り込みは終わっているのでそのまま
+        session.rollback()
+        job["groups"].append({"day_label": "AIの予想", "results": [
+            {"race_id": None, "label": "予想の記録", "status": f"記録できませんでした: {e}", "horses": []}]})
 
 
 def race_margins(items: list[dict]) -> dict:

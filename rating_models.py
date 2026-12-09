@@ -184,3 +184,15 @@ class RunMargin(SQLModel, table=True):
     horse_name: str = Field(index=True)
     date: str = Field(index=True)
     margin: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# AIの予想の記録(あとから設定や学習を変えても、回収率が変わらないようにする)
+# ---------------------------------------------------------------------------
+class AiSnapshot(SQLModel, table=True):
+    """結果を取り込んだときに、その時点の設定で出したレーティングの順位を残しておく。
+    結果一覧の「AI(予想を固定)」の回収率は、この順位から計算する。"""
+    id: int | None = Field(default=None, primary_key=True)
+    race_id: int = Field(index=True)
+    created_at: str = ""
+    ranking_json: str = "[]"   # [{"rank": 1, "umaban": 5, "name": "...", "total": 72.3}, ...]

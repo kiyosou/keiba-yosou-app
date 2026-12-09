@@ -90,6 +90,7 @@ def start_job(kind: str, days: list[dict], errors: list[str], total_horses: int,
         "errors": errors,
         "day_label": "、".join(f"{d['date']} {d['venue']}" for d in days),
         "finished_at": None,
+        "cancel": False,                   # 「中止する」を押すと True。1日分ずつ区切りのいいところで止める
     }
 
     def run():
@@ -99,8 +100,12 @@ def start_job(kind: str, days: list[dict], errors: list[str], total_horses: int,
             with Session(engine, expire_on_commit=False) as session:
                 with session.no_autoflush:      # 1件ずつ勝手に書き込まず、まとめて書く
                     worker(job, session, days, *args)
-            job["message"] = "完了しました"
-            job["state"] = "done"
+            if job.get("cancel"):
+                job["message"] = "中止しました(中止する前に取り込んだ日の分は保存されています)"
+                job["state"] = "cancelled"
+            else:
+                job["message"] = "完了しました"
+                job["state"] = "done"
         except Exception as e:  # 途中で失敗しても画面に理由を出す
             job["state"] = "error"
             job["message"] = f"途中でエラーになりました: {e}"

@@ -909,3 +909,8 @@ form input[type="checkbox"], form input[type="radio"] {
 .ev-cell { font-weight: 700; }
 .ev-ok { background: rgba(253, 216, 53, 0.25); }
 .ev-good { background: rgba(46, 125, 50, 0.2); color: #1b5e20; font-weight: 800; }
+
+/* ===== 取り込みの中止ボタン ===== */
+.btn-danger { background: #fff; color: #c62828; border: 2px solid #c62828; border-radius: 8px; padding: 0.5rem 1.2rem; font-weight: 700; cursor: pointer; }
+.btn-danger:hover { background: #ffebee; }
+.btn-danger:disabled { opacity: 0.6; cursor: default; }

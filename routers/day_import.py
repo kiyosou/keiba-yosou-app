@@ -48,6 +48,18 @@ def day_import_status(job_id: str):
     }
 
 
+@router.post("/day-import/cancel/{job_id}")
+def day_import_cancel(job_id: str):
+    """取り込みを中止する。今やっている日の分が終わったところで止まる。"""
+    job = JOBS.get(job_id)
+    if not job:
+        return JSONResponse({"state": "missing"}, status_code=404)
+    if job["state"] == "running":
+        job["cancel"] = True
+        job["message"] = "中止しています(今の日の分が終わったら止まります)"
+    return {"state": job["state"]}
+
+
 @router.get("/day-import/result/{job_id}")
 def day_import_result(request: Request, job_id: str):
     job = JOBS.get(job_id)

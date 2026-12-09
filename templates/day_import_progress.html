@@ -13,6 +13,7 @@
     <p id="import-count" style="margin-top:0.6rem;">0%</p>
     <p class="empty-message" id="import-error" style="display:none;"></p>
     <p id="import-link" style="display:none;"><a class="btn-link" href="/day-import/result/{{ job_id }}">結果を見る</a></p>
+    <p><button type="button" id="import-cancel" class="btn-danger">中止する</button></p>
 </div>
 
 <script>
@@ -23,11 +24,26 @@
     const count = document.getElementById("import-count");
     const err = document.getElementById("import-error");
     const link = document.getElementById("import-link");
+    const cancelBtn = document.getElementById("import-cancel");
     let failures = 0;
+
+    cancelBtn.addEventListener("click", async function () {
+        if (!confirm("取り込みを中止しますか？(今の日の分が終わったところで止まります。そこまでの分は保存されます)")) return;
+        cancelBtn.disabled = true;
+        cancelBtn.textContent = "中止しています…";
+        try { await fetch("/day-import/cancel/" + jobId, { method: "POST" }); } catch (e) {}
+    });
 
     async function poll() {
         try {
             const res = await fetch("/day-import/status/" + jobId, { cache: "no-store" });
+            if (res.status === 404) {
+                // アプリを再起動すると、取り込みの記録が消える
+                err.textContent = "この取り込みは途中で止まりました(アプリが再起動したため)。もう一度取り込んでください。入れ直しても大丈夫です。";
+                err.style.display = "block";
+                cancelBtn.style.display = "none";
+                return;
+            }
             if (!res.ok) throw new Error("status " + res.status);
             const s = await res.json();
             failures = 0;
@@ -41,7 +57,14 @@
                 window.location.href = "/day-import/result/" + jobId;
                 return;
             }
+            if (s.state === "cancelled") {
+                msg.textContent = s.message;
+                cancelBtn.style.display = "none";
+                link.style.display = "block";
+                return;
+            }
             if (s.state === "error") {
+                cancelBtn.style.display = "none";
                 err.textContent = s.message;
                 err.style.display = "block";
                 link.style.display = "block";

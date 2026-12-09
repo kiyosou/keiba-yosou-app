@@ -69,9 +69,13 @@ def run_entries(job: dict, session, days: list[dict], overwrite: bool):
             job["groups"].append(groups[key])
         return groups[key]
     for day in days:
+        if job.get("cancel"):
+            return
         if day["races"]:
             _import_day(session, job, group_of(day), day, overwrite, standard_table)
     for day in days:
+        if job.get("cancel"):
+            return
         if day["odds"]:
             _update_odds(session, job, group_of(day), day)
 
@@ -94,8 +98,10 @@ def _score_past_races(standard_table: dict, past_races: list[dict], age_category
 
 
 def _update_odds(session, job: dict, group: dict, day: dict):
-    """O行のオッズ・人気・馬体重を、登録済みの馬(日付・競馬場・レース番号・馬番が同じ)に入れる。"""
-    job["message"] = f"{day['venue']} のオッズを更新しています"
+    """O行のオッズ・人気・馬体重を、登録済みの馬(日付・競馬場・レース番号・馬番が同じ)に入れる。
+    1頭ずつ書き込むとデータベースとのやり取りが何百回にもなって遅いので、1日分をまとめて1回で書き込む。"""
+    from sqlalchemy import text
+    job["message"] = f"{day['date']} {day['venue']} のオッズを更新しています"
     races = {r.race_number: r for r in session.exec(
         select(Race).where(Race.date == day["date"], Race.venue == day["venue"])).all()}
     by_id = {r.id: r for r in races.values()}
@@ -107,6 +113,7 @@ def _update_odds(session, job: dict, group: dict, day: dict):
         select(HorseLive).where(HorseLive.horse_id.in_([h.id for h in horses.values()] or [-1]))).all()}
     now = datetime.now().strftime("%m/%d %H:%M")
     updated, missing = 0, []
+    odds_rows, live_rows, new_lives = [], [], []
     for o in day["odds"]:
         h = horses.get((o["race"], o["umaban"]))
         job["done_horses"] += 1
@@ -114,17 +121,49 @@ def _update_odds(session, job: dict, group: dict, day: dict):
             missing.append(f"{o['race']}R {o['umaban']}番")
             continue
         if o["odds"] is not None:
-            h.odds = o["odds"]
-            session.add(h)
-        live = lives.get(h.id) or HorseLive(horse_id=h.id)
-        if o["popularity"] is not None:
-            live.popularity = o["popularity"]
-        if o["body_weight"] is not None:
-            live.body_weight = o["body_weight"]
-            live.body_weight_diff = o["body_weight_diff"]
-        live.updated_at = now
-        session.add(live)
+            odds_rows.append((h.id, float(o["odds"])))
+        if h.id in lives:
+            live_rows.append((h.id, o["popularity"], o["body_weight"], o["body_weight_diff"]))
+        else:
+            live = HorseLive(horse_id=h.id, popularity=o["popularity"], body_weight=o["body_weight"],
+                             body_weight_diff=o["body_weight_diff"] if o["body_weight"] is not None else None,
+                             updated_at=now)
+            lives[h.id] = live
+            new_lives.append(live)
         updated += 1
+
+    def num(v):        # SQLに入れる数(数字だけなので安全)。空は NULL
+        return "NULL" if v is None else str(int(v)) if isinstance(v, int) else repr(float(v))
+
+    if session.get_bind().dialect.name == "postgresql":
+        # まとめて1回で書き込む(UPDATE ... FROM (VALUES ...))
+        if odds_rows:
+            values = ",".join(f"({hid},{num(od)})" for hid, od in odds_rows)
+            session.execute(text(f"UPDATE horse SET odds = v.odds FROM (VALUES {values}) AS v(id, odds) "
+                              f"WHERE horse.id = v.id"))
+        if live_rows:
+            values = ",".join(f"({hid},{num(p)}::integer,{num(bw)}::integer,{num(bd)}::integer)" for hid, p, bw, bd in live_rows)
+            session.execute(text(
+                "UPDATE horselive SET popularity = COALESCE(v.pop, horselive.popularity), "
+                "body_weight = COALESCE(v.bw, horselive.body_weight), "
+                "body_weight_diff = CASE WHEN v.bw IS NULL THEN horselive.body_weight_diff ELSE v.bd END, "
+                f"updated_at = :now FROM (VALUES {values}) AS v(id, pop, bw, bd) WHERE horselive.horse_id = v.id"),
+                params={"now": now})
+    else:
+        # SQLite など(手元で試すとき)は1件ずつ
+        hs = {h.id: h for h in horses.values()}
+        for hid, od in odds_rows:
+            hs[hid].odds = od
+            session.add(hs[hid])
+        for hid, p, bw, bd in live_rows:
+            live = lives[hid]
+            if p is not None:
+                live.popularity = p
+            if bw is not None:
+                live.body_weight, live.body_weight_diff = bw, bd
+            live.updated_at = now
+            session.add(live)
+    session.add_all(new_lives)       # 新しい行はまとめて INSERT される
     session.commit()
     status = f"{updated}頭のオッズ・人気を更新しました"
     if missing:

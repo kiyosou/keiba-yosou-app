@@ -167,36 +167,74 @@ def _race_loss_grad(w: list[float], X: list[list[float]], order: list[int], need
     return loss, grad
 
 
+def _sparse(races: list[dict]) -> list[dict]:
+    """学習を速くするための下ごしらえ: 0 の入力は計算しても意味がないので、0 でない所だけ持っておく
+    (ルールは当てはまらない馬が多いので、ほとんど 0)。"""
+    out = []
+    for r in races:
+        rows = [[(i, v) for i, v in enumerate(x) if v] for x in r["X"]]
+        order = [k for k in r["order"][:len(STAGE_WEIGHTS)] if 0 <= k < len(rows)]
+        out.append({"rows": rows, "order": order})
+    return out
+
+
+def _sparse_loss_grad(w, race, grad):
+    """1レース分の損失を返し、勾配を grad に足す(_race_loss_grad と同じ計算を速くしたもの)。
+    点 u はレースで1回だけ計算して、2着・3着の段でも使い回す。"""
+    rows = race["rows"]
+    us = [sum(w[i] * v for i, v in row) for row in rows]
+    remaining = list(range(len(rows)))
+    loss = 0.0
+    for k, winner in enumerate(race["order"]):
+        if winner not in remaining or len(remaining) < 2:
+            break
+        c = STAGE_WEIGHTS[k]
+        m = max(us[j] for j in remaining)
+        es = [math.exp(max(-50.0, us[j] - m)) for j in remaining]
+        z = sum(es)
+        loss -= c * (us[winner] - m - math.log(z))
+        if grad is not None:
+            for e, j in zip(es, remaining):
+                p = c * e / z
+                for i, v in rows[j]:
+                    grad[i] += p * v
+            for i, v in rows[winner]:
+                grad[i] -= c * v
+        remaining.remove(winner)
+    return loss
+
+
 def clogit_loss(w, races, lam):
-    total = sum(_race_loss_grad(w, r["X"], r["order"], False)[0] for r in races)
-    return total / max(1, len(races)) + lam / 2 * sum(wi * wi for wi in w)
+    sp = races if races and "rows" in races[0] else _sparse(races)
+    total = sum(_sparse_loss_grad(w, r, None) for r in sp)
+    return total / max(1, len(sp)) + lam / 2 * sum(wi * wi for wi in w)
 
 
 def train_clogit(races: list[dict], lam: float = 0.01, alpha: float = 0.05, beta: float = 0.9,
-                 epochs: int = 100, batch_size: int = 16, n_inits: int = 2, seed: int = 0) -> dict:
+                 epochs: int = 100, batch_size: int = 16, n_inits: int = 1, seed: int = 0) -> dict:
     """races: [{"X": [[特徴…], …], "order": [1着の馬の番号, 2着, 3着]}, …]
-    ミニバッチ勾配降下法 + モーメンタム法(ロジスティック回帰と同じやり方)で w を学習する。"""
+    ミニバッチ勾配降下法 + モーメンタム法(ロジスティック回帰と同じやり方)で w を学習する。
+    条件付きロジットの損失は「お椀型」(凸)なので、どこから始めても同じ答えに近づく → 初期値は1回で十分。"""
     n = len(races[0]["X"][0])
+    sp = _sparse(races)
     rng = random.Random(seed)
     best = None
     for init in range(n_inits):
         w = [rng.uniform(-0.05, 0.05) for _ in range(n)]
         v = [0.0] * n
-        order = list(range(len(races)))
+        order = list(range(len(sp)))
         for epoch in range(epochs):
             rng.shuffle(order)
             for start in range(0, len(order), batch_size):
                 batch = order[start:start + batch_size]
                 grad = [0.0] * n
                 for d in batch:
-                    _, g = _race_loss_grad(w, races[d]["X"], races[d]["order"], True)
-                    for i in range(n):
-                        grad[i] += g[i]
+                    _sparse_loss_grad(w, sp[d], grad)
                 for i in range(n):
-                    grad[i] = grad[i] / len(batch) + lam * w[i]
-                    v[i] = -alpha * grad[i] + beta * v[i]
+                    g = grad[i] / len(batch) + lam * w[i]
+                    v[i] = -alpha * g + beta * v[i]
                     w[i] += v[i]
-        final = clogit_loss(w, races, lam)
+        final = clogit_loss(w, sp, lam)
         if best is None or final < best["loss"]:
             best = {"w": w, "loss": final, "init": init}
     return best
@@ -205,12 +243,28 @@ def train_clogit(races: list[dict], lam: float = 0.01, alpha: float = 0.05, beta
 def blend(p_model: list[float], odds: list[float | None], a: float, b: float) -> list[float]:
     """自分のモデルの勝率と、オッズから出る世間の勝率を組み合わせる(Benter の方法)。
     p ∝ p_model^a × p_market^b 。オッズが1頭でも欠けていたら、自分のモデルの勝率をそのまま返す。"""
-    if not odds or any(not o or o <= 0 for o in odds):
+    if not odds or not any(o and o > 0 for o in odds):
         return p_model
+    # オッズの無い馬(取消・除外など)は勝率0として、残りの馬だけで組み合わせる
+    idx = [i for i, o in enumerate(odds) if o and o > 0]
+    p_mkt = market_probs([odds[i] for i in idx])
+    sub = softmax([a * math.log(p_model[i] + 1e-12) + b * math.log(pk + 1e-12) for i, pk in zip(idx, p_mkt)])
+    out = [0.0] * len(odds)
+    for i, p in zip(idx, sub):
+        out[i] = p
+    return out
+
+
+def market_probs(odds: list[float]) -> list[float]:
+    """単勝オッズから出る「世間の見方」の勝率(控除のぶんを除いて、足すと1になるようにする)。"""
     inv = [1 / o for o in odds]
     s = sum(inv)
-    p_mkt = [x / s for x in inv]
-    return softmax([a * math.log(pm + 1e-12) + b * math.log(pk + 1e-12) for pm, pk in zip(p_model, p_mkt)])
+    return [x / s for x in inv]
+
+
+def with_market(X: list[list[float]], odds: list[float]) -> list[list[float]]:
+    """オッズ+ルールのモデルの入力: 先頭に log(世間の勝率) を付ける。"""
+    return [[math.log(p + 1e-12)] + x for p, x in zip(market_probs(odds), X)]
 
 
 def fit_blend(races: list[dict], steps: int = 400, lr: float = 0.5) -> tuple[float, float]:
@@ -218,9 +272,8 @@ def fit_blend(races: list[dict], steps: int = 400, lr: float = 0.5) -> tuple[flo
     races: [{"p_model": [...], "odds": [...], "winner": 番号}]"""
     data = []
     for r in races:
-        inv = [1 / o for o in r["odds"]]
-        s = sum(inv)
-        data.append({"X": [[math.log(pm + 1e-12), math.log(x / s + 1e-12)] for pm, x in zip(r["p_model"], inv)],
+        pk = market_probs(r["odds"])
+        data.append({"X": [[math.log(pm + 1e-12), math.log(x + 1e-12)] for pm, x in zip(r["p_model"], pk)],
                      "order": [r["winner"]]})
     w = [0.5, 0.5]
     for _ in range(steps):
@@ -231,3 +284,8 @@ def fit_blend(races: list[dict], steps: int = 400, lr: float = 0.5) -> tuple[flo
             grad[1] += g[1]
         w = [w[0] - lr * grad[0] / len(data), w[1] - lr * grad[1] / len(data)]
     return round(w[0], 3), round(w[1], 3)
+
+
+def log_loss(races: list[dict], probs_of) -> float:
+    """1着の馬に付けた勝率の -log の平均(小さいほど当てはまりが良い)。"""
+    return sum(-math.log(probs_of(r)[r["order"][0]] + 1e-12) for r in races) / max(1, len(races))

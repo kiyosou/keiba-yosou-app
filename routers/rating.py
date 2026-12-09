@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 import re
 from datetime import datetime
 
@@ -340,7 +341,20 @@ def rating_race(request: Request, race_id: int):
             X = [[(r["ability"]["value"] - mean) / 10] + [r["features"][k] for k in R.RULE_KEYS] for r in rows]
             p_model = L.race_probs(wv, X)
             odds = [r["horse"].odds for r in rows]
-            p_final = L.blend(p_model, odds, weights.get("blend_a", 0.5), weights.get("blend_b", 0.5))
+            mm = weights.get("market_model")
+            if mm and odds and all(odds):
+                # オッズ+ルールのモデル(世間の見方を土台に、ルールで上げ下げした勝率)
+                mw = [mm.get(k, 0.0) for k in ["market"] + keys]
+                p_final = L.race_probs(mw, L.with_market(X, odds))
+            elif mm and any(odds):
+                idx = [i for i, o in enumerate(odds) if o]
+                mw = [mm.get(k, 0.0) for k in ["market"] + keys]
+                sub = L.race_probs(mw, L.with_market([X[i] for i in idx], [odds[i] for i in idx]))
+                p_final = [0.0] * len(odds)
+                for i, p in zip(idx, sub):
+                    p_final[i] = p
+            else:
+                p_final = L.blend(p_model, odds, weights.get("blend_a", 0.5), weights.get("blend_b", 0.5))
             for r, pm, pf, o in zip(rows, p_model, p_final, odds):
                 r["win_prob"] = round(pf * 100, 1)
                 r["ev"] = round(pf * o, 2) if o else None
@@ -656,6 +670,9 @@ def build_dataset(session, s: dict) -> list[dict]:
         if not finishes:
             continue
         rows = [r for r in rate_race(session, race, s, standard_table, verdicts, data=rd) if r["horse"].id in entry_ids]
+        if any(r["horse"].odds for r in rows):
+            # オッズのある馬がいるレースでは、オッズの無い馬(取消・除外)は走っていないので外す
+            rows = [r for r in rows if r["horse"].odds]
         if len(rows) < 4:
             continue
         race_mean = sum(r["ability"]["value"] for r in rows) / len(rows)
@@ -690,7 +707,10 @@ def _rank_metrics(races: list[dict], scores_of) -> dict:
             "top3": round(top3 / (3 * n), 3) if n else 0}
 
 
-def _ev_backtest(races: list[dict], probs_of, thresholds=(1.0, 1.2, 1.5)) -> list[dict]:
+EV_THRESHOLDS = (0.8, 0.9, 1.0, 1.1, 1.2, 1.5)
+
+
+def _ev_backtest(races: list[dict], probs_of, thresholds=EV_THRESHOLDS) -> list[dict]:
     """期待値(勝率×オッズ)が しきい値 以上の馬の単勝を100円ずつ買っていたら、の回収率。"""
     out = []
     for t in thresholds:
@@ -731,6 +751,20 @@ def rating_learn_page(request: Request, error: str = ""):
                 "params": json.loads(learn.params_json or "{}"),
             }
     rules = [{"key": k, "label": s[k]["label"], "current": s[k]["value"]} for k in R.RULE_KEYS]
+    if view:
+        # オッズ+ルールのモデルの重み → 「同じオッズの馬どうしで何倍勝ちやすいか」(exp(重み))
+        mm = view["weights"].get("market_model")
+        counts_r = view["metrics"].get("rule_counts") or {}
+        market = []
+        if mm:
+            market.append({"label": "能力値(レース平均より10点高いごとに)", "count": None, "ratio": math.exp(mm.get("ability", 0))})
+            for r in rules:
+                c = counts_r.get(r["key"])
+                if c is None or c < MIN_RULE_SAMPLES:
+                    continue
+                market.append({"label": r["label"], "count": c, "ratio": math.exp(mm.get(r["key"], 0))})
+            market[1:] = sorted(market[1:], key=lambda x: -x["ratio"])
+        view["market"] = market
     return templates.TemplateResponse("rating_learn.html", {
         "request": request, "n_races": len(counts), "n_samples": sum(counts.values()),
         "view": view, "rules": rules, "error": error,
@@ -787,13 +821,36 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
                 pts = round(wi / w[0] * 10, 1) or 0.0          # 0.1点刻み(-0 は 0 にする)
                 suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))
 
+        # ---- オッズ+ルールのモデル: 世間の見方(オッズ)に比べて、どのルールの馬が勝ちやすいか ----
+        # 入力の先頭に log(オッズから出る勝率) を入れて学習する。ルールの重みがプラスなら
+        # 「オッズが思っているより勝つ」= 過小評価されている(期待値が高くなりやすい)ということ。
+        m_train = [{"X": L.with_market(d["X"], d["odds"]), "order": d["order"]} for d in train if all(d["odds"])]
+        market = None
+        if len(m_train) >= 30:
+            m_res = L.train_clogit(m_train, lam=max(lam_v, 0.02), alpha=alpha_v, epochs=epochs_v)
+            mw = m_res["w"]
+            market = {"market": round(mw[0], 4)}
+            market.update({k: round(v, 4) for k, v in zip(keys, mw[1:])})
+            weights["market_model"] = market
+            weights["market_n"] = len(m_train)
+        market_w = [market[k] for k in ["market"] + keys] if market else None
+        market_p = (lambda d: L.race_probs(market_w, L.with_market(d["X"], d["odds"]))) if market_w else None
+
         # テスト: 学習したモデル と 今の点数 を、同じものさしで比べる
         a_, b_ = weights["blend_a"], weights["blend_b"]
         model_p = lambda d: L.race_probs(w, d["X"])
+        test_odds = [d for d in test if all(d["odds"])]
         metrics = {
             "model_test": _rank_metrics(test, model_p),
             "current_test": _rank_metrics(test, lambda d: d["totals"]),
+            "odds_test": _rank_metrics(test_odds, lambda d: [-o for o in d["odds"]]) if test_odds else None,
             "ev_test": _ev_backtest(test, lambda d: L.blend(model_p(d), d["odds"], a_, b_)),
+            "ev_market": _ev_backtest(test, market_p) if market_p else None,
+            "loss_test": {
+                "n": len(test_odds),
+                "odds": round(L.log_loss(test_odds, lambda d: L.market_probs(d["odds"])), 4),
+                "market": round(L.log_loss(test_odds, market_p), 4) if market_p else None,
+            } if test_odds else None,
             "test_period": f"{test[0]['race'].date} 〜 {test[-1]['race'].date}",
             "train_period": f"{train[0]['race'].date} 〜 {train[-1]['race'].date}" if train else "",
             "rule_counts": counts,
