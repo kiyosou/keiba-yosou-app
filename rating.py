@@ -127,6 +127,15 @@ DEFAULT_SETTINGS = [
      "内枠有利なら1〜3枠が上がり、6〜8枠が下がる。外枠有利の日は逆"),
     ("kansai_in_kanto", "関東のレースで、関西馬(栗東所属)", "rule", 2, "東京,中山",
      "対象の競馬場はカンマ区切り。所属が入っている出走表だけ"),
+    # --- 展開(テン指数・上がり指数・まくり。過去走のタイム・上がり3F・通過順から計算) ---
+    # まだ効くか分からないので 0 点から。学習画面の「オッズより得なルール」で確かめてから点を付ける
+    ("pace_nige", "展開: 逃げ候補(このメンバーでテン1位)", "rule", 0, "", "テン指数 = 前半(走破タイム−上がり3F)の速さをコースの平均と比べたもの"),
+    ("pace_ten", "展開: テン上位(最大5頭)", "rule", 0, "", ""),
+    ("pace_makuri", "展開: まくり候補(4角までに位置を上げる)", "rule", 0, "", "1角→4角で頭数の15%以上位置を上げることが多い馬"),
+    ("pace_agari", "展開: 末脚上位3頭", "rule", 0, "", "上がり指数 = 上がり3Fをコースの平均と比べ、ペースで補正したもの"),
+    ("pace_solo_nige", "展開: 楽に逃げられそうな逃げ候補", "rule", 0, "", "テンの速い馬が1頭だけのレースの逃げ候補"),
+    ("pace_high_agari", "展開: ハイペース予想で末脚上位", "rule", 0, "", "テンの速い馬が3頭以上のレース"),
+    ("pace_slow_front", "展開: スロー予想で前に行ける馬", "rule", 0, "", "テンの速い馬がいないレースで、1角で前の方にいることが多い馬"),
 ]
 
 RULE_KEYS = [s[0] for s in DEFAULT_SETTINGS if s[2] == "rule"]
@@ -662,6 +671,9 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     kanto = {t.strip() for t in re.split(r"[,、\s]+", s["kansai_in_kanto"]["text"] or "") if t.strip()}
     if entry.get("stable") == "栗東" and venue in kanto:
         x["kansai_in_kanto"] = 1.0
+    if race.get("pace"):
+        from pace import pace_features
+        x.update(pace_features(entry.get("name", ""), race["pace"]))
     n_front = sum(1 for st in field_styles if st == "逃げ")
     if style == "逃げ" and n_front == 1:
         x["solo_front"] = 1.0

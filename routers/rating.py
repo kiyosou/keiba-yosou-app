@@ -249,17 +249,24 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
         style_of[h.id] = st or guess_running_style(runs_by_horse.get(h.id, []))
     styles = [style_of[h.id] for h in horses]
 
+    # 展開: 馬ごとのテン・末脚・まくりと、このメンバーでの印(逃げ候補・まくり・末脚)
+    import pace as P
+    table = P.load_pace_table(session)
+    race_d["pace"] = P.race_marks({h.name: P.horse_profile(runs_by_horse.get(h.id, []), table) for h in horses})
+
     rows = []
     for h in horses:
         e = entries.get(h.id)
         entry = {"sex_age": e.sex_age if e else "", "weight": e.weight if e else None,
                  "jockey": e.jockey if e else "", "running_style": style_of[h.id],
-                 "waku": h.waku, "stable": stables.get(h.id, "")}
+                 "waku": h.waku, "stable": stables.get(h.id, ""), "name": h.name}
         m = manuals.get(h.id)
         result = R.rate_horse(entry, runs_by_horse.get(h.id, []), race_d, styles, standard_table, s,
                               manual=m.points if m else 0.0)
         result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "",
-                       "has_data": e is not None, "live": lives.get(h.id)})
+                       "has_data": e is not None, "live": lives.get(h.id),
+                       "pace": {**race_d["pace"]["profiles"].get(h.name, {}), **race_d["pace"]["marks"].get(h.name, {})},
+                       "pace_forecast": race_d["pace"]["forecast"]})
         rows.append(result)
     rows.sort(key=lambda r: r["total"], reverse=True)
     for i, r in enumerate(rows, start=1):
