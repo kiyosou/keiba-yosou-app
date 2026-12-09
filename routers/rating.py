@@ -19,6 +19,7 @@ router = APIRouter()
 
 GOING_CHOICES = ["", "良", "稍重", "重", "不良"]
 SUGGEST_LIMIT = 10   # おすすめの点数の上限(±点)
+MIN_RULE_SAMPLES = 10   # 学習データで当てはまった馬がこれより少ないルールは、おすすめを出さない
 
 
 # ---------------------------------------------------------------------------
@@ -651,10 +652,14 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
         weights["ability_relative"] = 1     # 能力値は「レースの平均との差」で学習した印
 
         # 重みを「能力値何点ぶんか」に直す: 能力値10点あたりの重みが w_ability なので、点 = wᵢ ÷ w_ability × 10
+        # 当てはまった馬が少ないルールは、重みがあてにならないので「おすすめ」を出さない(反映もしない)
+        counts = {k: sum(1 for x in X if x[i + 2] != 0) for i, k in enumerate(R.RULE_KEYS)}
         suggested = {}
         if w[1] > 1e-6:
             for k, wi in zip(R.RULE_KEYS, w[2:]):
-                pts = round(wi / w[1] * 10 * 2) / 2            # 0.5点刻み
+                if counts[k] < MIN_RULE_SAMPLES:
+                    continue
+                pts = round(wi / w[1] * 10, 1) or 0.0          # 0.1点刻み(-0 は 0 にする)
                 suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))  # データが少ないと極端な値になるので上限を設ける
 
         # テスト: 学習した確率 と 今の点数の合計点 を、同じ混同行列で比べる
@@ -669,6 +674,7 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
             "final_loss": round(result["loss"], 4),
             "test_period": f"{test[0]['race'].date} 〜 {test[-1]['race'].date}",
             "train_period": f"{train[0]['race'].date} 〜 {train[-1]['race'].date}" if train else "",
+            "rule_counts": counts,
         }
         run = LearnRun(
             created_at=datetime.now().strftime("%Y-%m-%d %H:%M"),

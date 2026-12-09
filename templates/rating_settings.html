@@ -12,7 +12,7 @@
     <div class="settings-grid">
         {% for it in groups.base %}
         <label>{{ it.label }}
-            <input type="number" step="0.5" name="value_{{ it.key }}" value="{{ it.value }}">
+            <input type="number" step="0.1" name="value_{{ it.key }}" value="{{ it.value }}">
         </label>
         {% endfor %}
     </div>
@@ -35,7 +35,7 @@
                 <br><input type="text" name="text_{{ it.key }}" value="{{ it.text }}" class="settings-textarea">
                 {% endif %}
             </td>
-            <td><input type="number" step="0.5" name="value_{{ it.key }}" value="{{ it.value }}" class="small-input"></td>
+            <td><input type="number" step="0.1" name="value_{{ it.key }}" value="{{ it.value }}" class="small-input"></td>
             <td class="muted-text">{{ "%+g"|format(it.default) }}</td>
         </tr>
         {% endfor %}

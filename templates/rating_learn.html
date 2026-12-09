@@ -66,14 +66,16 @@
     {% if view.suggested %}
     <div class="wide-table">
     <table>
-        <thead><tr><th>ルール</th><th>重み w</th><th>今の点数</th><th>おすすめの点数</th></tr></thead>
+        <thead><tr><th>ルール</th><th>当てはまった馬</th><th>重み w</th><th>今の点数</th><th>おすすめの点数</th></tr></thead>
         <tbody>
         {% for rule in rules %}
             <tr>
+                {% set cnt = (view.metrics.rule_counts or {}).get(rule.key) %}
                 <td>{{ rule.label }}</td>
+                <td>{{ cnt ~ "頭" if cnt is not none else "-" }}</td>
                 <td>{{ view.weights[rule.key] }}</td>
                 <td>{{ "%+g"|format(rule.current) }}</td>
-                <td><strong>{{ "%+g"|format(view.suggested[rule.key]) }}</strong></td>
+                <td>{% if rule.key in view.suggested %}<strong>{{ "%+g"|format(view.suggested[rule.key]) }}</strong>{% else %}<span class="muted-text">データ不足(今の点数のまま)</span>{% endif %}</td>
             </tr>
         {% endfor %}
         </tbody>
@@ -82,7 +84,7 @@
     <form action="/rating/learn/apply/{{ view.run.id }}" method="post" onsubmit="return confirm('おすすめの点数を、加減点ルールの点数に反映しますか？');">
         <button type="submit">おすすめの点数を反映する</button>
     </form>
-    <p class="muted-text">テストのF値が「今の点数」より良いときだけ反映するのがおすすめです。おすすめの点数は ±10点までにしています(データが少ないと極端な値になるため)。</p>
+    <p class="muted-text">テストのF値が「今の点数」より良いときだけ反映するのがおすすめです。おすすめの点数は0.1点刻みで、±10点までにしています(データが少ないと極端な値になるため)。当てはまった馬が10頭未満のルールは、重みがあてにならないのでおすすめを出さず、反映しても今の点数のままです。</p>
     {% else %}
     <p class="empty-message">能力値の重みが0以下になったため、点数に直せませんでした(データが少ないときに起こります)。</p>
     {% endif %}
