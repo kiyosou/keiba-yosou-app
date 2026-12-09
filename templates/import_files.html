@@ -1,7 +1,6 @@
 {# ファイル選択と貼り付け欄(出走表・結果の画面で共通) #}
 <p><input type="file" name="uploads" accept=".txt" multiple id="day-files"></p>
 <ul id="day-file-list" class="muted-text"></ul>
-<p class="muted-text">ファイルは複数まとめて選べます(Ctrlキーを押しながらクリック)。中身を下に貼り付けてもかまいません。</p>
 <textarea name="raw_text" rows="10" style="width:100%; font-family:inherit; padding:0.6rem; border:1px solid var(--border); border-radius:4px;">{{ raw_text }}</textarea>
 <script>
     // 選んだファイルの名前を一覧で見せる

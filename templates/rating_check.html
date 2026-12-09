@@ -11,7 +11,6 @@
         <li><strong>力負け</strong> … 人気薄の大敗と同じように減点します</li>
         <li>判定しないあいだは、ふつうの走りとして計算します</li>
     </ul>
-    <p class="muted-text">判定は「馬名と日付」で保存するので、その馬が次に出るレースでも同じ判定が使われます。</p>
     <form method="get" action="/rating/check" class="inline-form">
         <label>開催日
             <select name="date" onchange="this.form.submit()">
@@ -22,7 +21,7 @@
 </div>
 
 {% if not items %}
-<p class="empty-message">{{ date }} のレースに、確認が必要な走りはありません(過去走の人気が入っているデータだけ判定できます)。</p>
+<p class="empty-message">{{ date }} のレースに、確認が必要な走りはありません。</p>
 {% else %}
 <p>未判定: <strong>{{ n_check }}</strong> 件</p>
 <div class="wide-table">

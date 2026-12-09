@@ -804,3 +804,62 @@ form input[type="checkbox"], form input[type="radio"] {
 .bet-add input[type="number"], .bet-add select { margin: 0; width: auto; display: inline-block; }
 .bet-add button { margin: 0; }
 .ticket-del button { padding: 0.2rem 0.7rem; font-size: 0.8rem; margin: 0; }
+
+/* ===== 横のメニュー(2026-12 作り直し) ===== */
+.side-nav { display: flex; flex-direction: column; gap: 0.3rem; }
+.side-section { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.9rem; }
+.side-caption {
+    font-size: 0.85rem; font-weight: 700; letter-spacing: 0.1em; color: var(--gold, #C9A24B);
+    padding: 0 0.6rem 0.2rem; border-bottom: 1px solid rgba(255, 255, 255, 0.15); margin-bottom: 0.2rem;
+}
+.sidebar .side-nav a.side-item, .side-item {
+    display: block; width: 100%; text-align: left; box-sizing: border-box;
+    padding: 0.45rem 0.6rem; border-radius: 6px;
+    background: none; border: none; color: #E4EBE0; font-family: inherit; font-size: 1.05rem;
+    cursor: pointer; text-decoration: none;
+}
+.sidebar .side-nav a.side-item:hover, .side-item:hover, .side-fly.open > .side-item {
+    background: rgba(255, 255, 255, 0.1); color: var(--gold, #C9A24B); text-decoration: none;
+}
+.side-home { font-weight: 700; }
+.side-fly { position: relative; }
+.fly-panel {
+    display: none; position: absolute; left: calc(100% + 0.6rem); top: 0; z-index: 70;
+    background: #fff; border: 1px solid var(--border, #ccc); border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); padding: 0.4rem; min-width: 9rem;
+    flex-direction: column; gap: 0.2rem;
+}
+.side-fly.open .fly-panel { display: flex; }
+.sidebar .fly-panel a, .fly-panel a {
+    display: block; padding: 0.5rem 0.8rem; border-radius: 6px; color: var(--turf, #1F4D3A);
+    font-weight: 700; text-decoration: none; white-space: nowrap;
+}
+.sidebar .fly-panel a:hover, .fly-panel a:hover { background: var(--turf, #1F4D3A); color: #fff; }
+.fly-search { flex-direction: row; align-items: center; min-width: 18rem; margin: 0; }
+.fly-search input { margin: 0; flex: 1; min-width: 0; }
+.fly-search button { margin: 0; padding: 0.45rem 0.7rem; }
+
+/* 戻るボタン: 背景と同じ色だと見えにくいので、白くて大きいボタンにする */
+.quick-bar { border-bottom: none; padding-bottom: 0; }
+.quick-back {
+    padding: 0.65rem 1.6rem; font-size: 1.1rem; font-weight: 800;
+    background: #fff; color: var(--turf, #1F4D3A);
+    border: 2px solid var(--turf, #1F4D3A); border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.quick-back:hover { background: var(--turf, #1F4D3A); color: #fff; }
+
+@media (max-width: 760px) {
+    .fly-panel { position: static; margin: 0.2rem 0 0.4rem 0.8rem; box-shadow: none; }
+    .fly-search { min-width: 0; }
+}
+
+/* ===== コース傾向 ===== */
+.course-table td, .course-table th { text-align: center; }
+.course-table td:first-child { text-align: left; font-weight: 700; white-space: nowrap; }
+.course-n { display: block; font-size: 0.7rem; color: var(--text-muted); }
+.course-good { background: rgba(46, 125, 50, 0.16); font-weight: 800; }
+.course-bad { background: rgba(229, 57, 53, 0.13); }
+.course-few { opacity: 0.45; }
+.course-total td { background: rgba(0, 0, 0, 0.04); border-top: 2px solid var(--border, #ccc); }
+.muted-text .course-good, .muted-text .course-bad { padding: 0 0.3rem; border-radius: 3px; }

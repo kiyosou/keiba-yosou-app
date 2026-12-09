@@ -1,14 +1,13 @@
 {% extends "base.html" %}
-{% block title %}加減点ルール設定{% endblock %}
+{% block title %}ルール設定{% endblock %}
 {% block content %}
-<h1>加減点ルール設定</h1>
+<h1>ルール設定</h1>
 {% if saved %}<p class="saved-message">保存しました。</p>{% endif %}
 
 <form action="/rating/settings" method="post">
-<p class="top-actions"><button type="submit">保存する</button> <a class="btn-link" href="/rating">レーティングのレース一覧へ</a> <a class="btn-link" href="/rating/learn">加減点の学習</a></p>
+<p class="top-actions"><button type="submit">保存する</button></p>
 <div class="card">
     <h2>クラスの基礎点</h2>
-    <p class="muted-text">そのクラスを「平均的な勝ちタイム」で勝ったときの能力値です。基準タイムより速ければプラス、遅ければマイナスされます。</p>
     <div class="settings-grid">
         {% for it in groups.base %}
         <label>{{ it.label }}
@@ -20,7 +19,6 @@
 
 <div class="card">
     <h2>当日の加減点</h2>
-    <p class="muted-text">チェックを外すと、そのルールは使いません。マイナスの点は減点です。</p>
     <div class="wide-table">
     <table>
         <thead><tr><th>使う</th><th>ルール</th><th>点数</th><th>初期値</th></tr></thead>
@@ -28,7 +26,7 @@
         {% for it in groups.rule %}
         <tr>
             <td><input type="checkbox" name="enabled_{{ it.key }}" value="1" {% if it.enabled %}checked{% endif %} class="check-input"></td>
-            <td class="wrap-cell">{{ it.label }}{% if it.note %}<br><span class="muted-text">{{ it.note }}</span>{% endif %}
+            <td class="wrap-cell">{{ it.label }}
                 {% if it.key == "jockey_top" %}
                 <textarea name="text_{{ it.key }}" rows="3" class="settings-textarea">{{ it.text }}</textarea>
                 {% elif it.key in ("front_course", "short_corner_inner", "long_start_closer", "turf_start_outer", "kansai_in_kanto") %}
@@ -54,7 +52,6 @@
             {% else %}
             <input type="number" step="0.05" name="value_{{ it.key }}" value="{{ it.value }}">
             {% endif %}
-            {% if it.note %}<span class="muted-text">{{ it.note }}</span>{% endif %}
         </label>
         {% endfor %}
     </div>

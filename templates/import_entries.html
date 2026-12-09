@@ -6,14 +6,10 @@
     <a href="/day-import/results">結果の取り込みへ</a></p>
 
 <div class="card">
-    <p>Claudeが作った出走表ファイル(D/R/H/P の行)を選んでください。レースと出走馬を登録し、過去走をレーティング用に保存します。</p>
-    <p class="muted-text">オッズのファイル(O の行)を選ぶと、登録済みの馬のオッズ・人気・馬体重だけを更新します。
-        結果(F の行)が入っているファイルでも、ここでは結果は読みません。</p>
     <form action="/day-import/entries" method="post" enctype="multipart/form-data"
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='送信しています…';">
         {% include "import_files.html" %}
         <label class="check-line"><input type="checkbox" name="overwrite" value="1"> 登録済みのレースも、変わったところだけ更新する</label>
-        <p class="muted-text">チェックしないと、登録済みのレースは飛ばします。チェックすると、過去走や騎手が変わった馬・増えた馬・消えた馬だけを入れ直します。オッズ・人気・馬体重・手動の加減点・結果はそのまま残ります。</p>
         <button type="submit">出走表を取り込む</button>
     </form>
 </div>

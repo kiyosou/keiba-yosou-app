@@ -55,8 +55,6 @@
         </label>
         <button type="submit">変更</button>
     </form>
-    <p class="muted-text">{{ race.date }} {{ race.venue }}の芝・ダートそれぞれに入ります。このレースは{{ "ダート" if race.surface.startswith("ダ") else "芝" }}なので「{{ race.track_condition or "未設定" }}」で計算しています。
-        「重」「不良」にすると、道悪の得意・不得意の加減点が効きます。</p>
 </div>
 
 <div class="card bias-card">
@@ -64,12 +62,6 @@
     <p><span class="bias-chip">{{ bias.front_label }}{% if bias.front %}({{ "%+.1f"|format(bias.front) }}){% endif %}</span>
        <span class="bias-chip">{{ bias.inner_label }}{% if bias.inner %}({{ "%+.1f"|format(bias.inner) }}){% endif %}</span>
        {% if bias.manual_front is not none or bias.manual_inner is not none %}<span class="muted-text">自分で設定した値を使っています</span>{% endif %}</p>
-    {% if bias.n %}
-    <p class="muted-text">このレースより前の{{ bias.n }}レースの1〜3着の4コーナーの位置から計算(自動: 前後 {{ "%+.1f"|format(bias.auto_front) }}・内外 {{ "%+.1f"|format(bias.auto_inner) }})。
-        {% for r in bias.races %}{{ r.label }}[{{ r.pos|join("・") }}番手/{{ r.n }}頭]{% if not loop.last %}、{% endif %}{% endfor %}</p>
-    {% else %}
-    <p class="muted-text">この日・この馬場の結果がまだ取り込まれていないので、自動の計算はまだありません(結果を取り込むと、そのたびに更新されます)。</p>
-    {% endif %}
     <form action="/rating/day-bias" method="post" class="inline-form">
         <input type="hidden" name="date" value="{{ race.date }}">
         <input type="hidden" name="venue" value="{{ race.venue }}">
@@ -83,7 +75,6 @@
         </label>
         <button type="submit">設定</button>
     </form>
-    <p class="muted-text">「逆に」は差し有利・外枠有利のことです。設定はこの日・この競馬場の{{ bias.group }}のレース全部に効きます。</p>
 </div>
 
 <div class="wide-table">
@@ -129,7 +120,7 @@
                 <details>
                     <summary>能力値の内訳・手動の加減点</summary>
                     {% if not r.has_data %}
-                    <p class="muted-text">この馬は過去走のデータがありません(1日分まとめて取り込みで登録すると計算できます)。</p>
+                    <p class="muted-text">過去走なし</p>
                     {% elif r.ability.perfs %}
                     <table class="sub-table">
                         <thead><tr><th>日付</th><th>場</th><th>レース</th><th>コース</th><th>馬場</th><th>人気</th><th>着順</th><th>時計</th><th>基礎点</th><th>補正</th><th>内容点</th><th>重み</th></tr></thead>
@@ -158,9 +149,8 @@
                         {% endfor %}
                         </tbody>
                     </table>
-                    <p class="muted-text">能力値 = 直近の走りの内容点を、前走ほど重くして平均したもの(重みの列)。人気より大きく負けた走りは自動で減点、人気馬の大敗は「要確認」です。</p>
                     {% else %}
-                    <p class="muted-text">使える過去走(JRAの平地のレース)が無いので、今回のクラスから仮の値にしています。</p>
+                    <p class="muted-text">過去走なし(仮の値)</p>
                     {% endif %}
                     <form action="/rating/horse/{{ r.horse.id }}/manual" method="post" class="inline-form">
                         <label>手動の加減点 <input type="number" step="0.5" name="points" value="{{ r.manual }}" class="small-input"></label>
@@ -227,7 +217,6 @@
                 <input type="number" name="amount" value="100" min="100" step="100" class="small-input"> 円(1点)
                 <button type="submit">追加</button>
             </form>
-            <p class="muted-text">馬番で書きます。馬連は「1列目 ― 2列目」のフォーメーション、2列目を空にするとボックスです。</p>
         </div>
     </div>
 </div>

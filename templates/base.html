@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" id="html-root">
+<html lang="ja">
 <head>
     <meta charset="UTF-8">
     <!-- スマホでも画面の幅に合わせて表示する(これが無いとスマホではPC画面を縮小した表示になる) -->
@@ -19,75 +19,77 @@
                     aria-controls="sidebar-nav" aria-expanded="false">☰ メニュー</button>
         </div>
         <div class="sidebar-body" id="sidebar-nav">
-            <nav class="nav-groups">
-                <a href="/" class="nav-top">ホーム</a>
-                <a href="/search" class="nav-top">検索</a>
+            <nav class="side-nav">
+                <a href="/" class="side-item side-home">ホーム</a>
 
-                <div class="nav-group">
-                    <button type="button" class="nav-group-label">登録系 ▸</button>
-                    <div class="nav-submenu">
-                        <a href="/day-import">1日分まとめて取り込み</a>
-                        <a href="/races/add">レース登録</a>
-                        <a href="/horses/new">馬データ登録</a>
-                        <a href="/results/input">結果入力</a>
+                <!-- 押すと横に入力欄が出る -->
+                <div class="side-fly">
+                    <button type="button" class="side-item fly-toggle">検索 ›</button>
+                    <form action="/search" method="get" class="fly-panel fly-search">
+                        <input type="text" name="q" placeholder="馬名・メモで検索">
+                        <button type="submit" aria-label="検索">🔍</button>
+                    </form>
+                </div>
+
+                <div class="side-section">
+                    <div class="side-caption">登録</div>
+                    <a href="/day-import" class="side-item">データ取り込み</a>
+                    <div class="side-fly">
+                        <button type="button" class="side-item fly-toggle">手動取り込み ›</button>
+                        <div class="fly-panel">
+                            <a href="/races/add">レース</a>
+                            <a href="/horses/new">馬データ</a>
+                        </div>
                     </div>
                 </div>
 
-                <div class="nav-group">
-                    <button type="button" class="nav-group-label">一覧系 ▸</button>
-                    <div class="nav-submenu">
-                        <a href="/races">レース一覧・ランキング</a>
-                        <a href="/rating">レーティング(加点方式)</a>
-                        <a href="/horses">馬一覧</a>
-                        <a href="/results/list">結果一覧</a>
-                        <a href="/results/stats">的中率</a>
-                        <a href="/standard-times">基準タイム一覧</a>
-                        <a href="/favorites">お気に入り馬</a>
-                        <a href="/analysis">レース分析</a>
-                    </div>
+                <div class="side-section">
+                    <div class="side-caption">レース</div>
+                    <a href="/races" class="side-item">レース一覧</a>
+                    <a href="/rating" class="side-item">レーティング</a>
+                    <a href="/horses" class="side-item">馬一覧</a>
+                    <a href="/favorites" class="side-item">お気に入り馬</a>
                 </div>
 
-                <div class="nav-group">
-                    <button type="button" class="nav-group-label">その他 ▸</button>
-                    <div class="nav-submenu">
-                        <a href="/standard-times/import">基準タイム取り込み</a>
-                        <a href="/rating/check">人気馬の大敗の確認</a>
-                        <a href="/rating/settings">加減点ルール設定</a>
-                        <a href="/rating/learn">加減点の学習</a>
+                <div class="side-section">
+                    <div class="side-caption">結果</div>
+                    <a href="/results/list" class="side-item">結果一覧</a>
+                    <a href="/results/stats" class="side-item">的中率</a>
+                    <a href="/analysis" class="side-item">レース分析</a>
+                    <a href="/course" class="side-item">コース傾向</a>
+                </div>
+
+                <div class="side-section">
+                    <div class="side-caption">設定・確認</div>
+                    <div class="side-fly">
+                        <button type="button" class="side-item fly-toggle">基準タイム ›</button>
+                        <div class="fly-panel">
+                            <a href="/standard-times">一覧</a>
+                            <a href="/standard-times/import">取り込み</a>
+                        </div>
                     </div>
+                    <a href="/rating/check" class="side-item">大敗確認</a>
+                </div>
+
+                <div class="side-section">
+                    <div class="side-caption">学習</div>
+                    <a href="/rating/settings" class="side-item">ルール設定</a>
+                    <a href="/rating/learn" class="side-item">加減点学習</a>
                 </div>
             </nav>
-            <button type="button" class="theme-toggle" onclick="toggleTheme()">🌙 ダークモード切替</button>
         </div>
     </aside>
     <div class="main-content">
-        <!-- どの画面でも上に出す近道(戻る・よく使う画面) -->
+        <!-- どの画面でも上に出す「戻る」 -->
         <nav class="quick-bar">
             <button type="button" class="quick-back" onclick="if (history.length > 1) { history.back(); } else { location.href='/'; }">← 戻る</button>
-            <a href="/day-import">取り込み</a>
-            <a href="/rating">レーティング</a>
-            <a href="/results/list">結果一覧</a>
-            <a href="/rating/check">大敗の確認</a>
         </nav>
         {% block content %}{% endblock %}
     </div>
 </div>
 <script>
-    const root = document.getElementById('html-root');
-    const saved = localStorage.getItem('theme');
-    if (saved === 'dark') {
-        root.setAttribute('data-theme', 'dark');
-    }
-    function toggleTheme() {
-        const isDark = root.getAttribute('data-theme') === 'dark';
-        if (isDark) {
-            root.removeAttribute('data-theme');
-            localStorage.setItem('theme', 'light');
-        } else {
-            root.setAttribute('data-theme', 'dark');
-            localStorage.setItem('theme', 'dark');
-        }
-    }
+    // 前にダークモードを使っていたときの設定が残っていたら消す(ダークモードはやめた)
+    try { localStorage.removeItem('theme'); } catch (e) {}
 
     // スマホ: 「メニュー」ボタンでサイドバーの中身を開け閉めする
     const sidebar = document.getElementById('sidebar');
@@ -98,19 +100,22 @@
         menuToggle.textContent = open ? '✕ 閉じる' : '☰ メニュー';
     });
 
-    // 登録系・一覧系・その他: PCはカーソルを当てると開く。タップ(クリック)でも開け閉めできる
-    document.querySelectorAll('.nav-group-label').forEach(function (label) {
-        label.addEventListener('click', function () {
-            const group = label.parentElement;
-            const willOpen = !group.classList.contains('open');
-            document.querySelectorAll('.nav-group.open').forEach(function (g) { g.classList.remove('open'); });
-            if (willOpen) group.classList.add('open');
+    // 「›」の付いた項目: 押すと横(スマホでは下)に中身が出る。もう一度押すか、外を押すと閉じる
+    document.querySelectorAll('.fly-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const box = btn.parentElement;
+            const willOpen = !box.classList.contains('open');
+            document.querySelectorAll('.side-fly.open').forEach(function (b) { b.classList.remove('open'); });
+            if (willOpen) {
+                box.classList.add('open');
+                const input = box.querySelector('input');
+                if (input) input.focus();
+            }
         });
     });
-    // メニューの外を押したら、開いているグループを閉じる
     document.addEventListener('click', function (e) {
-        if (!e.target.closest('.nav-group')) {
-            document.querySelectorAll('.nav-group.open').forEach(function (g) { g.classList.remove('open'); });
+        if (!e.target.closest('.side-fly')) {
+            document.querySelectorAll('.side-fly.open').forEach(function (b) { b.classList.remove('open'); });
         }
     });
 </script>

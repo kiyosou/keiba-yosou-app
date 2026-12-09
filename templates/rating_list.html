@@ -63,17 +63,11 @@
 {% endif %}
 
 <p class="muted-text">
-    {% if show_all %}新馬戦・障害戦も表示しています。<a href="/rating?date={{ date }}&venue={{ venue }}">新馬・障害を隠す</a>
-    {% elif n_hidden %}新馬戦・障害戦({{ n_hidden }}レース)は、全頭の能力値が同じで差が付かないので隠しています(学習にも使いません)。<a href="/rating?date={{ date }}&venue={{ venue }}&all=1">表示する</a>{% endif %}
+    {% if show_all %}<a href="/rating?date={{ date }}&venue={{ venue }}">新馬・障害を隠す</a>
+    {% elif n_hidden %}新馬・障害 {{ n_hidden }}レースは非表示。<a href="/rating?date={{ date }}&venue={{ venue }}&all=1">表示する</a>{% endif %}
 </p>
 {% else %}
 <p class="empty-message">レースがまだありません。<a href="/day-import">取り込み</a>から登録してください。</p>
 {% endif %}
 
-<details class="card">
-    <summary>レーティングのしくみ</summary>
-    <p>合計点 = <strong>能力値</strong>(過去走のクラスと時計から) + <strong>当日の加減点</strong>(騎手・距離・展開など) + <strong>手動の加減点</strong></p>
-    <p class="muted-text">目安: 未勝利の勝ち馬 40点前後、1勝クラス 52、2勝 62、3勝 72、オープン 80、GⅠ 100。
-        点数は<a href="/rating/settings">加減点ルール設定</a>で変えられ、結果がたまったら<a href="/rating/learn">学習</a>で自動調整できます。</p>
-</details>
 {% endblock %}

@@ -1,34 +1,23 @@
-{# 取り込み結果の表示(出走表・結果の画面で共通) #}
+{# 取り込み結果の表示(出走表・結果の画面で共通)。日・競馬場ごとに1行だけ出す #}
 {% if groups is not none %}
-{% for g in groups %}
 <div class="card">
-    <h2>{{ g.day_label }} の取り込み結果</h2>
-    {% for r in g.results %}
-    <h3>{{ r.label }}{% if r.race_id %} <a class="btn-link small" href="/horses/ranking-page/{{ r.race_id }}">ランキング</a> <a class="btn-link small" href="/rating/race/{{ r.race_id }}">レーティング</a>{% endif %}</h3>
-    <p>{{ r.status }}</p>
-    {% if r.horses %}
-    <div class="wide-table">
+    <h2>取り込み結果</h2>
     <table>
-        <thead>
-            <tr><th>馬番</th><th>馬名</th><th>推定脚質</th><th>過去走内容</th><th>計算に使えた走数</th></tr>
-        </thead>
         <tbody>
-            {% for h in r.horses %}
+        {% for g in groups %}
+            {% set n_races = g.results | selectattr("race_id") | list | length %}
+            {% set others = g.results | rejectattr("race_id") | list %}
             <tr>
-                <td>{{ h.umaban if h.umaban else "-" }}</td>
-                <td>{{ h.name }}</td>
-                <td>{{ h.running_style }}</td>
-                <td>{{ h.score }}</td>
-                <td>{{ h.sample_count }} / {{ h.past_count }}{% if h.sample_count == 0 %}(基準タイムなし→5.0){% endif %}</td>
+                <td>{{ g.day_label }}</td>
+                <td>{% if n_races %}{{ n_races }}レース取り込みました{% endif %}
+                    {% for o in others %}{% if n_races or not loop.first %}<br>{% endif %}{{ o.label }}: {{ o.status }}{% endfor %}
+                    {% if not n_races and not others %}取り込むものがありませんでした{% endif %}</td>
+                <td>{% set first = g.results | selectattr("race_id") | first %}{% if first %}<a class="btn-link small" href="/rating/race/{{ first.race_id }}">レーティング</a>{% endif %}</td>
             </tr>
-            {% endfor %}
+        {% endfor %}
         </tbody>
     </table>
-    </div>
-    {% endif %}
-    {% endfor %}
 </div>
-{% endfor %}
 {% endif %}
 
 {% if error %}

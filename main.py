@@ -8,7 +8,7 @@ import app_cache
 from database import create_db_and_tables
 from templates import templates
 from routers import races, horses, results, favorites, dev, standard_times, analysis, day_import, rating
-from routers import import_entries, import_results
+from routers import import_entries, import_results, course
 
 app = FastAPI()
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -70,3 +70,4 @@ app.include_router(day_import.router)
 app.include_router(rating.router)
 app.include_router(import_entries.router)
 app.include_router(import_results.router)
+app.include_router(course.router)

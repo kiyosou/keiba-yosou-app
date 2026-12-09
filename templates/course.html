@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}コース傾向{% endblock %}
+{% block content %}
+<h1>コース傾向</h1>
+
+<div class="venue-tabs">
+    {% for v in venues %}
+    <a href="/course?venue={{ v }}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
+    {% endfor %}
+</div>
+
+{% if rows %}
+<p class="muted-text">3着内率(%)。内=1〜2枠・中=3〜6枠・外=7〜8枠。脚質は最初のコーナーの位置。<span class="course-good">緑</span>は平均より8%以上高い・<span class="course-bad">赤</span>は低い({{ 20 }}頭以上のとき)</p>
+<div class="wide-table">
+<table class="course-table">
+    <thead>
+        <tr><th>コース</th><th>レース</th><th>平均</th>
+            {% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+        <tr class="{{ 'course-total' if r.dist == '全体' }}">
+            <td>{{ r.surface }}{{ r.dist }}{{ "m" if r.dist != "全体" }}</td>
+            <td class="num-cell">{{ r.n_races }}</td>
+            <td class="num-cell">{{ "%.0f"|format(r.base) if r.base is not none else "-" }}</td>
+            {% for c in r.cells %}
+            <td class="num-cell course-{{ c.mark or 'plain' }}{{ ' course-few' if c.few }}">
+                {% if c.rate is not none %}{{ "%.0f"|format(c.rate) }}<span class="course-n">{{ c.runs }}頭</span>{% else %}-{% endif %}
+            </td>
+            {% endfor %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty-message">結果がまだありません。</p>
+{% endif %}
+{% endblock %}
