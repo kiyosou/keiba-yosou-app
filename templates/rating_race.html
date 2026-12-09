@@ -104,7 +104,7 @@
             <td class="uma-cell">{{ uma(r.horse.umaban, r.horse.waku, rows|length) }}</td>
             <td class="wrap-cell">
                 <strong>{{ r.horse.name }}</strong><br>
-                <span class="muted-text">{{ r.entry.sex_age }} {{ r.horse.running_style }}</span>
+                <span class="muted-text">{{ r.entry.sex_age }} {{ r.entry.running_style }}</span>
             </td>
             <td>{{ r.entry.jockey or "-" }}<br><span class="muted-text">{{ r.entry.weight if r.entry.weight else "" }}{% if r.entry.weight %}kg{% endif %}</span></td>
             <td class="num-cell">

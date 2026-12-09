@@ -13,7 +13,7 @@ from sqlmodel import select, delete
 
 from models import Race, Horse
 from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual, HorseLive, PastRunNote, RaceCourse, HorseStable
-from run_store import existing_runs, upsert_runs, save_master
+from run_store import existing_runs, upsert_runs, save_master, load_masters
 from templates import templates
 from parsing import age_category_from_sex_age, infer_class
 from day_data import guess_running_style, scorable_past_races
@@ -90,11 +90,13 @@ def _update_odds(session, job: dict, group: dict, day: dict):
     job["message"] = f"{day['venue']} のオッズを更新しています"
     races = {r.race_number: r for r in session.exec(
         select(Race).where(Race.date == day["date"], Race.venue == day["venue"])).all()}
+    by_id = {r.id: r for r in races.values()}
     horses = {}
-    for race in races.values():
-        for h in session.exec(select(Horse).where(Horse.race_id == race.id)).all():
-            if h.umaban:
-                horses[(race.race_number, h.umaban)] = h
+    for h in session.exec(select(Horse).where(Horse.race_id.in_(list(by_id) or [-1]))).all():
+        if h.umaban:
+            horses[(by_id[h.race_id].race_number, h.umaban)] = h
+    lives = {l.horse_id: l for l in session.exec(
+        select(HorseLive).where(HorseLive.horse_id.in_([h.id for h in horses.values()] or [-1]))).all()}
     now = datetime.now().strftime("%m/%d %H:%M")
     updated, missing = 0, []
     for o in day["odds"]:
@@ -106,7 +108,7 @@ def _update_odds(session, job: dict, group: dict, day: dict):
         if o["odds"] is not None:
             h.odds = o["odds"]
             session.add(h)
-        live = session.get(HorseLive, h.id) or HorseLive(horse_id=h.id)
+        live = lives.get(h.id) or HorseLive(horse_id=h.id)
         if o["popularity"] is not None:
             live.popularity = o["popularity"]
         if o["body_weight"] is not None:
@@ -122,21 +124,51 @@ def _update_odds(session, job: dict, group: dict, day: dict):
     group["results"].append({"race_id": None, "label": "オッズ・人気・馬体重", "status": status, "horses": []})
 
 
-def _save_entry(session, horse_id: int, h: dict):
-    """出走馬の当日の情報(性齢・斤量・騎手・所属)を保存する。過去走は台帳(RunRecord)に入れる。"""
-    entry = session.get(HorseEntry, horse_id) or HorseEntry(horse_id=horse_id)
-    entry.sex_age = h["sex_age"]
-    entry.weight = h.get("weight_value")
-    entry.jockey = h["jockey"]
-    session.add(entry)
-    _save_stable(session, horse_id, h)
+def _save_entry(session, horse_id: int, h: dict, cache: dict):
+    """出走馬の当日の情報(性齢・斤量・騎手・所属)を保存する。過去走は台帳(RunRecord)に入れる。
+    cache は _preload_day() で読んだもの。変わっていなければ書き込まない。"""
+    entry = cache["entries"].get(horse_id)
+    new = (h["sex_age"], h.get("weight_value"), h["jockey"])
+    if entry is None or (entry.sex_age, entry.weight, entry.jockey) != new:
+        entry = entry or HorseEntry(horse_id=horse_id)
+        entry.sex_age, entry.weight, entry.jockey = new
+        session.add(entry)
+        cache["entries"][horse_id] = entry
+    _save_stable(session, horse_id, h, cache)
 
 
-def _save_stable(session, horse_id: int, h: dict):
+def _save_stable(session, horse_id: int, h: dict, cache: dict):
     if h.get("stable"):
-        row = session.get(HorseStable, horse_id) or HorseStable(horse_id=horse_id)
+        row = cache["stables"].get(horse_id)
+        if row is not None and row.stable == h["stable"]:
+            return
+        row = row or HorseStable(horse_id=horse_id)
         row.stable = h["stable"]
         session.add(row)
+        cache["stables"][horse_id] = row
+
+
+def _preload_day(session, day: dict) -> dict:
+    """1日・1競馬場ぶんで使うデータを、テーブルごとに1回でまとめて読む。
+    (データベースが遠いので、1頭ずつ・1レースずつ読むと、その回数ぶん待たされる)"""
+    races = {r.race_number: r for r in session.exec(
+        select(Race).where(Race.date == day["date"], Race.venue == day["venue"])).all()}
+    ids = [r.id for r in races.values()] or [-1]
+    horses: dict[int, list] = {}
+    for h in session.exec(select(Horse).where(Horse.race_id.in_(ids))).all():
+        horses.setdefault(h.race_id, []).append(h)
+    hids = [h.id for lst in horses.values() for h in lst] or [-1]
+    names = [h["name"] for r in day["races"] for h in r["horses"]]
+    return {
+        "races": races,
+        "horses": horses,
+        "infos": {i.race_id: i for i in session.exec(select(RaceInfo).where(RaceInfo.race_id.in_(ids))).all()},
+        "courses": {c.race_id: c for c in session.exec(select(RaceCourse).where(RaceCourse.race_id.in_(ids))).all()},
+        "entries": {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(hids))).all()},
+        "stables": {x.horse_id: x for x in session.exec(select(HorseStable).where(HorseStable.horse_id.in_(hids))).all()},
+        "masters": load_masters(session, names),
+        "known": existing_runs(session, names),
+    }
 
 
 def _delete_horse_data(session, horse_ids: list[int], whole: bool):
@@ -156,6 +188,7 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
     """1日・1競馬場ぶんを登録する。
     すでに登録してあるレースは、overwrite のときだけ「変わった馬だけ」更新する
     (オッズ・人気・馬体重・手動の加減点・結果はそのまま残る)。"""
+    cache = _preload_day(session, day)
     for r in day["races"]:
         if r["number"] is None or r["distance"] is None:
             job["done_horses"] += len(r["horses"])
@@ -163,13 +196,7 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
         label = f"{r['number']}R {r['name']}"
         job["message"] = f"{day['venue']} {label} を登録しています"
 
-        existing = session.exec(
-            select(Race).where(
-                Race.date == day["date"],
-                Race.venue == day["venue"],
-                Race.race_number == r["number"],
-            )
-        ).first()
+        existing = cache["races"].get(r["number"])
 
         if existing and not overwrite:
             group["results"].append({"race_id": existing.id, "label": label,
@@ -186,13 +213,12 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
             race.distance = r["distance"]
             if r.get("going") and not race.track_condition:
                 race.track_condition = r["going"]
-            old_horses = {h.name: h for h in session.exec(select(Horse).where(Horse.race_id == race.id)).all()}
+            old_horses = {h.name: h for h in cache["horses"].get(race.id, [])}
         else:
             # その日の同じ馬場(芝/ダート)のレースに馬場状態が入っていれば、それを引き継ぐ
             is_dirt = (r["surface"] or "").startswith("ダ")
             inherited = ""
-            for other in session.exec(select(Race).where(Race.date == day["date"],
-                                                         Race.venue == day["venue"])).all():
+            for other in cache["races"].values():
                 if other.track_condition and (other.surface or "").startswith("ダ") == is_dirt:
                     inherited = other.track_condition
                     break
@@ -208,22 +234,27 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 track_condition=r.get("going") or inherited,
             )
         session.add(race)
-        session.commit()
-        session.refresh(race)
+        if race.id is None:
+            session.flush()       # 新しいレースの id を決める
+            cache["races"][r["number"]] = race
 
-        info = session.get(RaceInfo, race.id) or RaceInfo(race_id=race.id)
-        info.condition = r["condition"]
-        session.add(info)
+        info = cache["infos"].get(race.id)
+        if info is None or info.condition != r["condition"]:
+            info = info or RaceInfo(race_id=race.id)
+            info.condition = r["condition"]
+            session.add(info)
         if r.get("inout"):
-            rc = session.get(RaceCourse, race.id) or RaceCourse(race_id=race.id)
-            rc.inout = r["inout"]
-            session.add(rc)
+            rc = cache["courses"].get(race.id)
+            if rc is None or rc.inout != r["inout"]:
+                rc = rc or RaceCourse(race_id=race.id)
+                rc.inout = r["inout"]
+                session.add(rc)
 
-        # この レースの馬の「走りの記録」を、まとめて1回で読んでおく(1頭ずつ読むと遅い)
-        known = existing_runs(session, [h["name"] for h in r["horses"]])
+        known = cache["known"]      # 走りの記録(この日の馬の分をまとめて読んである)
 
         counts = {"same": 0, "changed": 0, "added": 0, "removed": 0, "new_runs": 0}
         horse_rows = []
+        pending = []
         seen = set()
         for h in r["horses"]:
             age_category = age_category_from_sex_age(h["sex_age"])
@@ -236,7 +267,7 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
             seen.add(h["name"])
 
             # 馬の台帳と走りの記録(まだ無い走りだけ足す)
-            save_master(session, h["name"], h.get("stable", ""), h["sex_age"])
+            save_master(session, h["name"], h.get("stable", ""), h["sex_age"], cache["masters"])
             new_runs = upsert_runs(session, h["name"], h["past_races"], known)
             counts["new_runs"] += new_runs
 
@@ -244,7 +275,7 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
             if horse:
                 same_info = (horse.waku == h["waku"] and horse.umaban == h["umaban"] and horse.memo_tag == memo)
                 if same_info and new_runs == 0:
-                    _save_stable(session, horse.id, h)
+                    _save_entry(session, horse.id, h, cache)
                     counts["same"] += 1
                     job["done_horses"] += 1
                     continue
@@ -266,9 +297,11 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                     pace_score=5.0,
                 )
                 session.add(horse)
-                session.flush()   # horse.id を確定させる
                 counts["added"] += 1
-            _save_entry(session, horse.id, h)
+            if horse.id is None:
+                pending.append((horse, h))      # id はあとでまとめて決める
+            else:
+                _save_entry(session, horse.id, h, cache)
 
             horse_rows.append({
                 "umaban": h["umaban"],
@@ -279,6 +312,11 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 "past_count": len(h["past_races"]),
             })
             job["done_horses"] += 1
+
+        if pending:
+            session.flush()                     # 新しい馬をまとめて書き込んで id を決める
+            for horse, h in pending:
+                _save_entry(session, horse.id, h, cache)
 
         # 出走表から消えた馬(取消・除外など)は消す
         gone = [old.id for name, old in old_horses.items() if name not in seen]

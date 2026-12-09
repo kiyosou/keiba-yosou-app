@@ -3,6 +3,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import OperationalError
 
+import app_cache
+
 from database import create_db_and_tables
 from templates import templates
 from routers import races, horses, results, favorites, dev, standard_times, analysis, day_import, rating
@@ -25,6 +27,15 @@ def on_startup():
                 print(f"[台帳] 過去走 {n} 件を馬の台帳に移しました")
         except Exception as e:
             print(f"[警告] 馬の台帳への移し替えに失敗しました: {e}")
+
+@app.middleware("http")
+async def clear_cache_after_write(request: Request, call_next):
+    """保存・取り込みなど(GET以外)のあとは、キャッシュしていたデータを捨てて読み直させる。"""
+    response = await call_next(request)
+    if request.method != "GET":
+        app_cache.clear()
+    return response
+
 
 @app.exception_handler(OperationalError)
 def db_unreachable(request: Request, exc: OperationalError):

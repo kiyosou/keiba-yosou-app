@@ -435,12 +435,15 @@ def save_race_laps(session: Session, race_id: int, laps):
 
 def list_analyzable_races(session: Session):
     """結果が登録済みのレースの一覧(新しい日付順)。"""
-    names_by_race = {}
-    for r in session.exec(select(ActualResult)).all():
-        names_by_race.setdefault(r.race_id, set()).add(r.horse_name)
+    from sqlalchemy import func
+    # レースごとの頭数を数えてもらい(1回)、レースもまとめて読む(1回)
+    counts = dict(session.exec(select(ActualResult.race_id, func.count(func.distinct(ActualResult.horse_name)))
+                               .group_by(ActualResult.race_id)).all())
+    races = {r.id: r for r in session.exec(select(Race).where(Race.id.in_(list(counts) or [-1]))).all()}
+    names_by_race = {rid: range(n) for rid, n in counts.items()}
     out = []
     for race_id, names in names_by_race.items():
-        race = session.get(Race, race_id)
+        race = races.get(race_id)
         if race:
             out.append({
                 "id": race.id,

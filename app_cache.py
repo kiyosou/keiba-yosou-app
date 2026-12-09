@@ -1,0 +1,44 @@
+"""よく使うけれど、めったに変わらないデータを、アプリの中に少しの間おいておく(キャッシュ)。
+
+データベース(Neon)はアメリカにあり、1回の問い合わせに0.1〜0.2秒かかる。
+設定・基準タイム・新馬/障害のレース一覧などは画面を開くたびに読んでいたので、ここにおいて使い回す。
+
+・このアプリで書き換えたとき(設定の保存・取り込みなど)は、すぐに clear() で捨てて読み直す
+・PCとRenderなど、別のところで書き換えた分は、TTL(秒)が過ぎたら読み直す
+"""
+import threading
+import time
+
+_lock = threading.Lock()
+_store: dict[str, tuple[float, object]] = {}
+
+TTL = {
+    "settings": 120,        # 加減点ルールの設定
+    "bets": 120,            # 結果一覧の買い方
+    "learn": 120,           # 最新の学習結果
+    "verdicts": 300,        # 大敗の判定
+    "standard": 1800,       # 基準タイム(めったに変わらない)
+    "unrated": 600,         # 新馬・障害のレースID
+}
+
+
+def get(key: str, loader):
+    """key のデータを返す。無いか古ければ loader() で読み直しておいておく。"""
+    now = time.time()
+    with _lock:
+        hit = _store.get(key)
+        if hit and now - hit[0] < TTL.get(key, 120):
+            return hit[1]
+    value = loader()
+    with _lock:
+        _store[key] = (now, value)
+    return value
+
+
+def clear(*keys: str):
+    """書き換えたデータを捨てる。keys を渡さなければ全部捨てる。"""
+    with _lock:
+        if not keys:
+            _store.clear()
+        for k in keys:
+            _store.pop(k, None)

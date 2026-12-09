@@ -34,10 +34,11 @@ def horse_profile(request: Request, horse_name: str):
 def horses_list(request: Request, style: str = ""):
     with Session(engine) as session:
         horses = session.exec(select(Horse)).all()
+        races = {r.id: r for r in session.exec(select(Race)).all()}   # レースは1回でまとめて読む
 
         by_name = {}
         for h in horses:
-            race = session.get(Race, h.race_id)
+            race = races.get(h.race_id)
             race_date = race.date if race else ""
             entry = {
                 "id": h.id,

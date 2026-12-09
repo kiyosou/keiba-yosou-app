@@ -95,8 +95,10 @@ def start_job(kind: str, days: list[dict], errors: list[str], total_horses: int,
     def run():
         job = JOBS[job_id]
         try:
-            with Session(engine) as session:
-                worker(job, session, days, *args)
+            # expire_on_commit=False: 保存のたびに読み込んだデータを捨てない(捨てると1件ずつ読み直して遅くなる)
+            with Session(engine, expire_on_commit=False) as session:
+                with session.no_autoflush:      # 1件ずつ勝手に書き込まず、まとめて書く
+                    worker(job, session, days, *args)
             job["message"] = "完了しました"
             job["state"] = "done"
         except Exception as e:  # 途中で失敗しても画面に理由を出す
@@ -104,6 +106,8 @@ def start_job(kind: str, days: list[dict], errors: list[str], total_horses: int,
             job["message"] = f"途中でエラーになりました: {e}"
         finally:
             job["finished_at"] = time.time()
+            import app_cache
+            app_cache.clear()       # 新しいレースが入ったので、キャッシュを読み直させる
 
     threading.Thread(target=run, daemon=True).start()
     return job_id

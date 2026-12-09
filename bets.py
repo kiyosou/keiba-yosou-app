@@ -49,7 +49,13 @@ ranks_text = numbers_text
 
 
 def load_bets(session) -> dict:
-    """保存してあるAIの買い方。無ければ初期値で作る。"""
+    """保存してあるAIの買い方。無ければ初期値で作る(少しの間キャッシュする)。"""
+    import copy
+    import app_cache
+    return copy.deepcopy(app_cache.get("bets", lambda: _load_bets_db(session)))
+
+
+def _load_bets_db(session) -> dict:
     rows = {r.key: r for r in session.exec(
         select(RatingSetting).where(RatingSetting.key.in_(list(BET_DEFAULTS)))).all()}
     added = False

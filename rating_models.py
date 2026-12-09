@@ -175,3 +175,12 @@ class MyBet(SQLModel, table=True):
     combo: str = ""            # 単勝「11」、馬連「4-11」(小さい番号から)
     amount: int = 100          # 買った金額(円)
     created_at: str = ""
+
+
+class RunMargin(SQLModel, table=True):
+    """1走の着差(秒)。結果を取り込んだレースだけ(同じレースの全馬のタイムから計算する)。
+    margin = 自分のタイム - 1着のタイム。勝った馬は「-(2着のタイム - 自分のタイム)」でマイナスになる。"""
+    id: int | None = Field(default=None, primary_key=True)
+    horse_name: str = Field(index=True)
+    date: str = Field(index=True)
+    margin: float = 0.0

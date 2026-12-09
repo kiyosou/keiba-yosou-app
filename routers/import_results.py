@@ -8,12 +8,12 @@
 """
 from fastapi import APIRouter, Request, Form, UploadFile, File
 from fastapi.responses import RedirectResponse
-from sqlmodel import select
+from sqlmodel import select, delete
 
 import re
 
 from models import Race, Horse, ActualResult
-from rating_models import HorseLive, RaceInfo, HorseEntry, Payout
+from rating_models import HorseLive, RaceInfo, HorseEntry, Payout, RunMargin
 from run_store import existing_runs, record_result
 
 from templates import templates
@@ -69,6 +69,29 @@ def run_results(job: dict, session, days: list[dict]):
             _save_payouts(session, group, day)
 
 
+def race_margins(items: list[dict]) -> dict:
+    """1レースの結果(F行)から、馬番 → 着差(秒) を出す。
+    負けた馬: 自分のタイム - 1着のタイム。勝った馬: -(2着のタイム - 1着のタイム)。"""
+    times = []
+    for f in items:
+        sec = _time_seconds(f["time"])
+        if sec and str(f["finish"]).isdigit():
+            times.append((int(f["finish"]), sec, f["umaban"]))
+    if not times:
+        return {}
+    win = min((t for t in times if t[0] == 1), default=None, key=lambda t: t[1])
+    if not win:
+        return {}
+    others = [t[1] for t in times if t[0] > 1]
+    result = {}
+    for finish, sec, umaban in times:
+        if finish == 1:
+            result[umaban] = -round(min(others) - sec, 1) if others else 0.0
+        else:
+            result[umaban] = round(sec - win[1], 1)
+    return result
+
+
 def _save_payouts(session, group: dict, day: dict):
     """W行の払戻金を保存する(レースごとに入れ直す)。"""
     races = {r.race_number: r for r in session.exec(
@@ -77,13 +100,14 @@ def _save_payouts(session, group: dict, day: dict):
     for w in day["payouts"]:
         by_race.setdefault(w["race"], []).append(w)
     saved, missing = 0, 0
+    redo = [races[n].id for n in by_race if n in races]
+    if redo:
+        session.exec(delete(Payout).where(Payout.race_id.in_(redo)))
     for race_no, items in by_race.items():
         race = races.get(race_no)
         if not race:
             missing += 1
             continue
-        for old in session.exec(select(Payout).where(Payout.race_id == race.id)).all():
-            session.delete(old)
         for w in items:
             session.add(Payout(race_id=race.id, kind=w["kind"], combo=w["combo"],
                                amount=w["amount"], popularity=w["popularity"]))
@@ -100,17 +124,26 @@ def _save_finishes(session, job: dict, group: dict, day: dict):
     job["message"] = f"{day['venue']} の結果を保存しています"
     races = {r.race_number: r for r in session.exec(
         select(Race).where(Race.date == day["date"], Race.venue == day["venue"])).all()}
+    by_id = {r.id: r for r in races.values()}
     horses = {}
-    for race in races.values():
-        for h in session.exec(select(Horse).where(Horse.race_id == race.id)).all():
-            if h.umaban:
-                horses[(race.race_number, h.umaban)] = h
+    for h in session.exec(select(Horse).where(Horse.race_id.in_(list(by_id) or [-1]))).all():
+        if h.umaban:
+            horses[(by_id[h.race_id].race_number, h.umaban)] = h
+    lives = {l.horse_id: l for l in session.exec(
+        select(HorseLive).where(HorseLive.horse_id.in_([h.id for h in horses.values()] or [-1]))).all()}
+    # 入れ直すレースの古い結果は、まとめて1回で消す
+    redo = [races[n].id for n in {f["race"] for f in day["finishes"]} if n in races]
+    if redo:
+        session.exec(delete(ActualResult).where(ActualResult.race_id.in_(redo)))
     # 走りの記録(台帳)に足すための情報を、まとめて読んでおく
     infos = {i.race_id: i.condition for i in session.exec(
         select(RaceInfo).where(RaceInfo.race_id.in_([r.id for r in races.values()] or [-1]))).all()}
     entries = {e.horse_id: e for e in session.exec(
         select(HorseEntry).where(HorseEntry.horse_id.in_([h.id for h in horses.values()] or [-1]))).all()}
     known = existing_runs(session, [h.name for h in horses.values()])
+    names = [h.name for h in horses.values()] or [""]
+    margins = {(m.horse_name, m.date): m for m in session.exec(
+        select(RunMargin).where(RunMargin.horse_name.in_(names), RunMargin.date == day["date"])).all()}
     by_race: dict[int, list] = {}
     for f in day["finishes"]:
         by_race.setdefault(f["race"], []).append(f)
@@ -123,8 +156,7 @@ def _save_finishes(session, job: dict, group: dict, day: dict):
             job["done_horses"] += len(items)
             continue
         found += 1
-        for old in session.exec(select(ActualResult).where(ActualResult.race_id == race.id)).all():
-            session.delete(old)
+        margin_of = race_margins(items)
         for f in items:
             job["done_horses"] += 1
             h = horses.get((race_no, f["umaban"]))
@@ -138,13 +170,21 @@ def _save_finishes(session, job: dict, group: dict, day: dict):
             session.add(ActualResult(race_id=race.id, horse_name=h.name, finish_position=finish,
                                      time=f["time"], corner_positions=f["corners"],
                                      final_3f=f["final_3f"], weight=bw))
-            live = session.get(HorseLive, h.id) or HorseLive(horse_id=h.id)
+            live = lives.get(h.id) or HorseLive(horse_id=h.id)
+            lives[h.id] = live
             if f["popularity"] is not None:
                 live.popularity = f["popularity"]
             if f["body_weight"] is not None:
                 live.body_weight = f["body_weight"]
                 live.body_weight_diff = f["body_weight_diff"]
             session.add(live)
+            mg = margin_of.get(f["umaban"])
+            if mg is not None:
+                row = margins.get((h.name, race.date)) or RunMargin(horse_name=h.name, date=race.date)
+                if row.id is None or row.margin != mg:
+                    row.margin = mg
+                    session.add(row)
+                margins[(h.name, race.date)] = row
             e = entries.get(h.id)
             record_result(session, race, h.name, f["finish"], len(items), f["time"], _time_seconds(f["time"]),
                           f["corners"], f["final_3f"], f["popularity"], e.jockey if e else "",

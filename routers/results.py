@@ -13,7 +13,7 @@ router = APIRouter()
 
 @router.get("/results/input")
 def result_input_page(request: Request):
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         races = session.exec(select(Race)).all()
         horse_names = get_all_horse_names(session)
     race_options = [{"id": r.id, "label": race_label(r)} for r in races]
@@ -29,7 +29,7 @@ def add_result(
     third_place: str = Form(...),
     review_memo: str = Form(""),
 ):
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         ranking = get_predicted_ranking(race_id, session)
         hit_umaren = hit_umatan = hit_sanrenpuku = False
 
@@ -59,7 +59,7 @@ def add_result(
 
 @router.get("/results/stats")
 def results_stats(request: Request):
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         results = session.exec(select(RaceResult)).all()
 
     total = len(results)
@@ -83,7 +83,7 @@ def search_page(request: Request, q: str = ""):
     memo_matches = []
 
     if q:
-        with Session(engine) as session:
+        with Session(engine, expire_on_commit=False) as session:
             horses = session.exec(select(Horse)).all()
             for h in horses:
                 if q in h.name:
@@ -122,7 +122,7 @@ def save_bets(bet_win: str = Form(""), bet_umaren_a: str = Form(""), bet_umaren_
               date: str = Form(""), venue: str = Form(""), hit: int = Form(0)):
     from rating_models import RatingSetting
     values = {"bet_win": bet_win, "bet_umaren_a": bet_umaren_a, "bet_umaren_b": bet_umaren_b}
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         load_bets(session)
         for key, text in values.items():
             row = session.get(RatingSetting, key)
@@ -164,7 +164,7 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
     from routers.rating import (ensure_settings, load_standard_table, load_verdicts, rate_race,
                                 unrated_race_ids, RaceData)
 
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         bets = load_bets(session)
         pairs = pairs_of(bets["umaren_a"], bets["umaren_b"])
         show_n = max([3] + bets["win"] + bets["umaren_a"] + bets["umaren_b"])
@@ -312,7 +312,7 @@ async def result_paste_confirm(race_id: int, request: Request):
     form = await request.form()
     count = int(form.get("count", 0))
 
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         race = session.get(Race, race_id)
         for i in range(count):
             name = form.get(f"name_{i}")
@@ -346,7 +346,7 @@ async def result_paste_confirm(race_id: int, request: Request):
 def my_bet_add(race_id: int, kind: str = Form("単勝"), first: str = Form(""), second: str = Form(""),
                amount: int = Form(100)):
     from bets import add_my_bets
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         add_my_bets(session, race_id, kind, first, second, amount)
     return RedirectResponse(f"/rating/race/{race_id}#my-bets", status_code=303)
 
@@ -354,7 +354,7 @@ def my_bet_add(race_id: int, kind: str = Form("単勝"), first: str = Form(""), 
 @router.post("/mybets/delete/{bet_id}")
 def my_bet_delete(bet_id: int):
     from rating_models import MyBet
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         bet = session.get(MyBet, bet_id)
         race_id = bet.race_id if bet else None
         if bet:

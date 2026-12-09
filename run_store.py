@@ -62,8 +62,24 @@ def upsert_runs(session, name: str, past_races: list[dict], known: dict) -> int:
     return added
 
 
-def save_master(session, name: str, stable: str = "", sex_age: str = ""):
-    m = session.get(HorseMaster, name) or HorseMaster(name=name)
+def load_masters(session, names: list[str]) -> dict:
+    """{馬名: HorseMaster} を、まとめて1回で読む。"""
+    names = [n for n in set(names) if n]
+    if not names:
+        return {}
+    return {m.name: m for m in session.exec(select(HorseMaster).where(HorseMaster.name.in_(names))).all()}
+
+
+def save_master(session, name: str, stable: str = "", sex_age: str = "", masters: dict | None = None):
+    """馬の台帳を保存する。変わったところが無ければ何もしない(書き込みを減らす)。
+    masters は load_masters() の結果(渡すと1頭ずつ読みに行かない)。"""
+    m = masters.get(name) if masters is not None else session.get(HorseMaster, name)
+    if m is None:
+        m = HorseMaster(name=name)
+        if masters is not None:
+            masters[name] = m
+    elif (not stable or m.stable == stable) and (not sex_age or m.sex_age == sex_age):
+        return
     if stable:
         m.stable = stable
     if sex_age:

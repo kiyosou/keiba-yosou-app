@@ -73,6 +73,9 @@ DEFAULT_SETTINGS = [
     ("big_loss_pop", "自動で減点する人気(この人気より下の大敗)", "param", 6, "",
      "6なら6番人気以下の大敗を自動で減点。それより上の人気の大敗は「要確認」にする"),
     ("big_loss_penalty", "大敗(力負け)の走りの減点", "param", -15, "", "時計のプラスも付けない"),
+    ("margin_coef", "着差の補正(1600m換算で1秒あたりの点)", "param", 5, "",
+     "勝った馬は2着との差だけ足し、負けた馬は1着との差だけ引く。結果を取り込んだレースだけ(着差が分かる走り)"),
+    ("margin_clip", "着差の補正の上限(±点)", "param", 5, "", "大差がついた1走で点が動きすぎないようにする"),
     ("going_turf_yaya", "芝・稍重のとき基準タイムに足す秒(1000mあたり)", "param", 0.3, "", ""),
     ("going_turf_omo", "芝・重のとき基準タイムに足す秒(1000mあたり)", "param", 0.6, "", ""),
     ("going_turf_furyo", "芝・不良のとき基準タイムに足す秒(1000mあたり)", "param", 1.0, "", ""),
@@ -345,6 +348,23 @@ def going_adjust_seconds(surface: str, going: str, distance: int, s: dict) -> fl
     return s[f"going_{kind}_{key}"]["value"] * distance / 1000
 
 
+def margin_adjust(run: dict, s: dict) -> tuple[float, str]:
+    """着差の補正。margin = 自分のタイム - 1着のタイム(秒)。勝った馬は「- 2着との差」(マイナス)。
+    1600m換算で1秒あたり margin_coef 点。着差が分からない走り(出走表の過去走だけ)は0。"""
+    m = run.get("margin")
+    if m is None or "margin_coef" not in s or not s["margin_coef"]["enabled"]:
+        return 0.0, ""
+    dist = run.get("distance") or 1600
+    pts = -s["margin_coef"]["value"] * m * 1600 / dist
+    clip = s["margin_clip"]["value"]
+    pts = round(max(-clip, min(clip, pts)), 1)
+    if m < 0:
+        return pts, f" ／ {-m:.1f}秒ちぎって勝ち({pts:+.1f})"
+    if m == 0 and str(run.get("finish", "")).strip() in ("1", "１"):
+        return pts, " ／ 2着と同タイムで勝ち"
+    return pts, f" ／ 1着から{m:.1f}秒差({pts:+.1f})"
+
+
 def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
                     race_year: int | None, s: dict) -> dict | None:
     """過去走1走の「走りの内容点」。使えない走(障害・中止など)は None。
@@ -357,10 +377,12 @@ def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
     if run_kind(run) != "jra":
         base, label = nonjra_base(run, s)
         pts = finish_adjust(finish)
+        m_pts, m_how = margin_adjust(run, s)
+        pts += m_pts
         loss = big_loss_status(run, s)
         penalty = 0.0
         exclude = False
-        how = f"{label} {finish}着"
+        how = f"{label} {finish}着" + m_how
         if loss in ("auto", "chikara"):
             pts = min(pts, 0.0)
             penalty = s["big_loss_penalty"]["value"]
@@ -397,6 +419,9 @@ def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
     else:
         pts = finish_adjust(finish)
         how = f"{finish}着(基準タイムなし)"
+    m_pts, m_how = margin_adjust(run, s)
+    pts += m_pts
+    how += m_how
 
     # 人気と着順の差
     loss = big_loss_status(run, s)

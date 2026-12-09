@@ -150,6 +150,8 @@ def run_import(venue: str, content: bytes):
         import_progress["imported_count"] = len(new_records)
         import_progress["finished"] = True
         print(f"[基準タイム取り込み] 完了: {len(new_records)}件")
+        import app_cache
+        app_cache.clear("standard")     # 新しい基準タイムを読み直させる
 
     except Exception as e:
         import traceback
