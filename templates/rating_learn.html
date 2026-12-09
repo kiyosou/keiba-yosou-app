@@ -10,7 +10,7 @@
           onsubmit="const b=this.querySelector('button[type=submit]'); b.disabled=true; b.textContent='学習しています…';">
         <input type="hidden" name="lam" value="{{ view.params.lam if view and view.params.lam is defined else 0.01 }}">
         <input type="hidden" name="alpha" value="{{ view.params.alpha if view and view.params.alpha is defined else 0.05 }}">
-        <input type="hidden" name="epochs" value="{{ view.params.epochs if view and view.params.epochs is defined else 400 }}">
+        <input type="hidden" name="epochs" value="100">
         <input type="hidden" name="test_ratio" value="{{ view.params.test_ratio if view and view.params.test_ratio is defined else 0.3 }}">
         <button type="submit">学習する</button>
     </form>
@@ -22,17 +22,37 @@
     <h2>前回の学習({{ view.run.created_at }})</h2>
     <p class="muted-text">学習 {{ view.run.n_train_races }}レース ／ テスト {{ view.run.n_test_races }}レース({{ m.test_period }})</p>
 
+    {% if m.model_test.win is defined %}
     <table>
-        <thead><tr><th></th><th>上位3頭が3着以内</th><th>1位が3着以内</th></tr></thead>
+        <thead><tr><th></th><th>1位が勝った</th><th>1位が3着以内</th><th>上位3頭が3着以内</th></tr></thead>
         <tbody>
-            <tr><td>学習したモデル</td>
-                <td><strong>{{ "%.1f"|format(m.model_test.precision * 100) }}%</strong></td>
-                <td><strong>{{ "%.1f"|format(m.model_test.top1_in3_rate * 100) }}%</strong></td></tr>
-            <tr><td>今の点数</td>
-                <td><strong>{{ "%.1f"|format(m.current_test.precision * 100) }}%</strong></td>
-                <td><strong>{{ "%.1f"|format(m.current_test.top1_in3_rate * 100) }}%</strong></td></tr>
+        {% for label, t in [("学習したモデル", m.model_test), ("今の点数", m.current_test)] %}
+            <tr><td>{{ label }}</td>
+                <td><strong>{{ "%.1f"|format(t.win * 100) }}%</strong></td>
+                <td><strong>{{ "%.1f"|format(t.top1_in3 * 100) }}%</strong></td>
+                <td><strong>{{ "%.1f"|format(t.top3 * 100) }}%</strong></td></tr>
+        {% endfor %}
         </tbody>
     </table>
+
+    <h3>期待値で単勝を買っていたら(テスト期間)</h3>
+    {% set evs = m.ev_test | selectattr("races") | list %}
+    {% if evs %}
+    <table>
+        <thead><tr><th>期待値</th><th>買った点数</th><th>的中</th><th>回収率</th></tr></thead>
+        <tbody>
+        {% for e in evs %}
+            <tr><td>{{ e.threshold }}以上</td><td>{{ (e.bet / 100) | int }}点({{ e.races }}レース)</td><td>{{ e.hits }}</td>
+                <td><strong class="{{ 'stat-hit' if e.rate and e.rate >= 100 }}">{{ e.rate ~ "%" if e.rate is not none else "-" }}</strong></td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted-text">テスト期間のレースに全馬のオッズが無いので、まだ計算できません。</p>
+    {% endif %}
+    {% else %}
+    <p class="muted-text">前のやり方の学習結果です。もう一度「学習する」を押してください。</p>
+    {% endif %}
 
     {% if view.suggested %}
     <h3>おすすめの点数</h3>

@@ -113,6 +113,7 @@ def search_page(request: Request, q: str = ""):
 # ---------------------------------------------------------------------------
 # 結果一覧: AIの買い目(レーティングの順位で決めた買い方)と、自分の買い目の対決
 # ---------------------------------------------------------------------------
+from picker import picker_months
 from bets import (load_bets, parse_numbers, numbers_text, pairs_of, ai_tickets, settle,
                   load_payouts, load_my_bets, my_tickets, rate_text)
 
@@ -153,6 +154,39 @@ def _finish_total(total: dict) -> dict:
     total["rate"] = rate_text(total["invest"], total["return"])
     total["profit"] = total["return"] - total["invest"]
     return total
+
+
+def ai_settlements(session, bets, s, table, verdicts, no_rating) -> dict:
+    """払戻金の入っている全レースの、AIの買い目の精算結果 {race_id: settle}。
+    全レースのレーティングを計算するので重い。結果はしばらくキャッシュする
+    (取り込み・設定の変更・買い方の変更をしたら読み直す)。"""
+    import app_cache
+    from rating_models import Payout
+    from routers.rating import rate_race, RaceData
+
+    def load():
+        pay_ids = set(session.exec(select(Payout.race_id).distinct()).all()) - set(no_rating)
+        if not pay_ids:
+            return {}
+        races = session.exec(select(Race).where(Race.id.in_(list(pay_ids)))).all()
+        data = RaceData(session, races)
+        payouts = load_payouts(session, list(pay_ids))
+        out = {}
+        for race in races:
+            rated = rate_race(session, race, s, table, verdicts, data=data)
+            rank_map = {i + 1: {"umaban": r["horse"].umaban} for i, r in enumerate(rated)}
+            tickets = ai_tickets(rank_map, bets)
+            if tickets and race.id in payouts:
+                out[race.id] = settle(tickets, payouts[race.id])
+        return out
+    return app_cache.get("ai_settle", load)
+
+
+def my_settlements(session, race_ids: list[int]) -> dict:
+    """自分の買い目の精算結果 {race_id: settle}(払戻金があるレースだけ)。"""
+    mine = load_my_bets(session, race_ids)
+    pay = load_payouts(session, list(mine))
+    return {rid: settle(my_tickets(b), pay[rid]) for rid, b in mine.items() if rid in pay}
 
 
 @router.get("/results/list")
@@ -260,25 +294,33 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
                 "memo": memo.review_memo if memo else "",
             })
 
-        # 全期間の対決(自分が買ったレースだけ。AIも同じレースで比べる)
-        all_ai, all_me = _new_total(), _new_total()
-        my_race_ids = sorted(set(session.exec(select(MyBet.race_id)).all()))
-        if my_race_ids:
-            all_pay = load_payouts(session, my_race_ids)
-            all_mine = load_my_bets(session, my_race_ids)
-            my_races = [r for r in session.exec(select(Race).where(Race.id.in_(my_race_ids))).all() if r.id in all_pay]
-            all_data = RaceData(session, [r for r in my_races if r.id not in no_rating])
-            for race in my_races:
-                rid = race.id
-                m = settle(my_tickets(all_mine[rid]), all_pay[rid])
-                _add_total(all_me, m)
-                if rid in no_rating:
-                    continue
-                finishes = all_data.finishes(race)
-                ranked = ranked_horses(race, finishes, {}, all_data)
-                t = ai_tickets({h["rank"]: h for h in ranked}, bets)
-                if t:
-                    _add_total(all_ai, settle(t, all_pay[rid]))
+        # ---- 回収率のまとめ(この日のこの場 / この日の全場 / この場の全期間 / 全期間) ----
+        ai_all = ai_settlements(session, bets, s, table, verdicts, no_rating)
+        all_pay_ids = list(ai_all.keys()) + [rid for rid in session.exec(select(MyBet.race_id).distinct()).all()]
+        my_all = my_settlements(session, list(set(all_pay_ids)))
+        meta = {r.id: (r.date, r.venue) for r in races_all}
+        scopes = [
+            ("この日の" + venue, lambda d, v: d == date and v == venue),
+            ("この日の全場", lambda d, v: d == date),
+            (venue + "の全期間", lambda d, v: v == venue),
+            ("全期間", lambda d, v: True),
+        ]
+        summary = []
+        for label, keep in scopes:
+            t_ai, t_me = _new_total(), _new_total()
+            for rid, res in ai_all.items():
+                if rid in meta and keep(*meta[rid]):
+                    _add_total(t_ai, res)
+            for rid, res in my_all.items():
+                if rid in meta and keep(*meta[rid]):
+                    _add_total(t_me, res)
+            summary.append({"label": label, "ai": _finish_total(t_ai), "me": _finish_total(t_me)})
+        # 自分が買ったレースだけで、AIと比べる(全期間)
+        vs_all_ai, vs_all_me = _new_total(), _new_total()
+        for rid, res in my_all.items():
+            if rid in ai_all:
+                _add_total(vs_all_ai, ai_all[rid])
+                _add_total(vs_all_me, res)
 
     if hit:
         rows = [r for r in rows if (r["ai"] and r["ai"]["hit"]) or any(k["hit"] for k in (r["ai"] or {"kinds": {}})["kinds"].values())
@@ -286,11 +328,12 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
 
     return templates.TemplateResponse("results_list.html", {
         "request": request, "dates": dates[:10], "older_dates": dates[10:], "date": date,
+        "months": picker_months([(r.date, r.venue) for r in races_all]),
         "venues": venues, "venue": venue, "rows": rows, "hit": hit,
         "bets": {k: numbers_text(v) for k, v in bets.items()}, "pairs": pairs,
         "ai_total": _finish_total(ai_total), "my_total": _finish_total(my_total),
         "vs_ai": _finish_total(vs_ai), "vs_me": _finish_total(vs_me),
-        "all_ai": _finish_total(all_ai), "all_me": _finish_total(all_me),
+        "summary": summary, "vs_all_ai": _finish_total(vs_all_ai), "vs_all_me": _finish_total(vs_all_me),
         "has_payouts": any(r["has_payout"] for r in rows),
     })
 

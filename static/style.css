@@ -863,3 +863,49 @@ form input[type="checkbox"], form input[type="radio"] {
 .course-few { opacity: 0.45; }
 .course-total td { background: rgba(0, 0, 0, 0.04); border-top: 2px solid var(--border, #ccc); }
 .muted-text .course-good, .muted-text .course-bad { padding: 0 0.3rem; border-radius: 3px; }
+
+/* ===== 日にち・場を選択 ===== */
+.picker { margin: 0.4rem 0 1.2rem; }
+.picker-open {
+    display: inline-flex; align-items: baseline; gap: 1rem; padding: 0.75rem 1.4rem;
+    background: #fff; color: var(--turf, #1F4D3A); border: 2px solid var(--turf, #1F4D3A); border-radius: 10px;
+    font-family: inherit; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+.picker-open:hover { background: #f3f7f2; }
+.picker-current { font-size: 1.3rem; font-weight: 800; }
+.picker-hint { font-size: 0.9rem; font-weight: 700; color: var(--text-muted); }
+.picker-modal {
+    display: none; position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, 0.45);
+    align-items: flex-start; justify-content: center; padding: 5vh 1rem; overflow-y: auto;
+}
+.picker-modal.open { display: flex; }
+.picker-box {
+    background: #fff; border-radius: 12px; padding: 1.2rem 1.4rem 1.6rem; width: min(640px, 100%);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+.picker-head { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 1rem; }
+.picker-head .picker-month-label { flex: 1; text-align: center; font-size: 1.25rem; }
+.picker-head button { margin: 0; padding: 0.45rem 0.9rem; }
+.picker-head button:disabled { opacity: 0.35; cursor: default; }
+.picker-close { background: transparent !important; color: var(--text-muted) !important; border: none !important; font-size: 1.2rem; }
+.picker-day { display: flex; align-items: center; gap: 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border, #e3e3e3); }
+.picker-date { width: 6rem; font-weight: 800; flex-shrink: 0; }
+.picker-venues { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.picker-venues a {
+    display: inline-block; min-width: 5rem; text-align: center; padding: 0.5rem 0.9rem; border-radius: 8px;
+    border: 1px solid var(--turf, #1F4D3A); color: var(--turf, #1F4D3A); font-weight: 700; text-decoration: none;
+}
+.picker-venues a:hover, .picker-venues a.current { background: var(--turf, #1F4D3A); color: #fff; }
+
+/* ===== 回収率のまとめ ===== */
+.rec-table td { vertical-align: middle; }
+.rec-table td:first-child { font-weight: 700; white-space: nowrap; }
+.rec-rate { font-size: 1.35rem; margin-right: 0.6rem; }
+.rec-sub { font-size: 0.85rem; color: var(--text-muted); white-space: nowrap; }
+.rec-main td { background: rgba(31, 77, 58, 0.06); }
+.rec-vs td { border-top: 2px solid var(--border, #ccc); }
+
+/* ===== 期待値 ===== */
+.ev-cell { font-weight: 700; }
+.ev-ok { background: rgba(253, 216, 53, 0.25); }
+.ev-good { background: rgba(46, 125, 50, 0.2); color: #1b5e20; font-weight: 800; }

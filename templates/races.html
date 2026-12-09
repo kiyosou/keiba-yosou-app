@@ -1,18 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ date }} {{ venue }}のレース一覧{% endblock %}
 {% block content %}
-<h1>{{ date }} {{ venue }}</h1>
-<p class="page-nav">
-    <a href="/races">日付一覧に戻る</a>
-    {% if prev_date %} <a href="/races/{{ prev_date }}?venue={{ venue }}">← {{ prev_date }}</a>{% endif %}
-    {% if next_date %} <a href="/races/{{ next_date }}?venue={{ venue }}">{{ next_date }} →</a>{% endif %}
-</p>
-
-<div class="venue-tabs">
-    {% for v in day_venues %}
-    <a href="/races/{{ date }}?venue={{ v }}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
-    {% endfor %}
-</div>
+<h1>レース一覧</h1>
+{% from "picker.html" import date_picker %}
+{{ date_picker(months, date, venue, "/races/{d}?venue={v}") }}
 
 {% if races %}
 <ul class="race-list">

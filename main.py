@@ -7,7 +7,7 @@ import app_cache
 
 from database import create_db_and_tables
 from templates import templates
-from routers import races, horses, results, favorites, dev, standard_times, analysis, day_import, rating
+from routers import races, horses, results, favorites, standard_times, analysis, day_import, rating
 from routers import import_entries, import_results, course
 
 app = FastAPI()
@@ -32,7 +32,8 @@ def on_startup():
 async def clear_cache_after_write(request: Request, call_next):
     """保存・取り込みなど(GET以外)のあとは、キャッシュしていたデータを捨てて読み直させる。"""
     response = await call_next(request)
-    if request.method != "GET":
+    # 自分の買い目の登録・削除は、キャッシュしているデータに関係ないので捨てない(捨てると次の表示が遅くなる)
+    if request.method != "GET" and not request.url.path.startswith("/mybets"):
         app_cache.clear()
     return response
 
@@ -63,7 +64,6 @@ app.include_router(races.router)
 app.include_router(horses.router)
 app.include_router(results.router)
 app.include_router(favorites.router)
-app.include_router(dev.router)
 app.include_router(standard_times.router)
 app.include_router(analysis.router)
 app.include_router(day_import.router)

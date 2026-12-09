@@ -112,3 +112,122 @@ def confusion_top3(races: list[list[tuple[float, int]]]) -> dict:
         "top1_in3_rate": round(top1_in3 / len(races), 3) if races else 0.0,
         "n_races": len(races),
     }
+
+
+# =============================================================================
+# 条件付きロジット(レースごとのソフトマックス)
+# =============================================================================
+"""■ モデル
+    馬 i の点   u_i = Σ wₖ xᵢₖ                (今の加点方式の合計点と同じ形)
+    勝つ確率    p_i = exp(u_i) / Σ_j exp(u_j)  (同じレースの中で比べる。全馬を足すと 1 になる)
+
+■ 学習(Plackett-Luce / 「順番に勝ち抜く」考え方)
+    1着の馬が全馬の中から選ばれ、2着の馬が残りの馬の中から選ばれ、… と考えて、
+    実際の1〜3着が起こる確率が大きくなるように w を決める。
+    L(w) = −(1/R) Σ_レース Σ_k cₖ [ u_(k着) − log Σ_(まだ残っている馬) exp(u_j) ] + (λ/2) Σ wₖ²
+    cₖ は2着・3着ほど小さくする重み(着順が下がるほど偶然が大きいので)。
+    勾配は ∂L/∂wₖ = (1/R) Σ Σ cₖ [ Σ_j p_j x_jk − x_(k着)k ] + λwₖ  (ロジスティック回帰の δ = p − t と同じ形)
+"""
+
+STAGE_WEIGHTS = (1.0, 0.6, 0.4)     # 1着・2着・3着の重み
+
+
+def softmax(us: list[float]) -> list[float]:
+    m = max(us)
+    es = [math.exp(max(-50.0, u - m)) for u in us]
+    s = sum(es)
+    return [e / s for e in es]
+
+
+def race_probs(w: list[float], X: list[list[float]]) -> list[float]:
+    """1レース分の、各馬の勝つ確率。"""
+    return softmax([sum(wi * xi for wi, xi in zip(w, x)) for x in X])
+
+
+def _race_loss_grad(w: list[float], X: list[list[float]], order: list[int], need_grad: bool):
+    n = len(w)
+    remaining = list(range(len(X)))
+    loss = 0.0
+    grad = [0.0] * n if need_grad else None
+    for k, winner in enumerate(order[:len(STAGE_WEIGHTS)]):
+        if winner not in remaining or len(remaining) < 2:
+            break
+        c = STAGE_WEIGHTS[k]
+        us = [sum(wi * xi for wi, xi in zip(w, X[j])) for j in remaining]
+        ps = softmax(us)
+        idx = remaining.index(winner)
+        loss -= c * math.log(ps[idx] + 1e-12)
+        if need_grad:
+            for p, j in zip(ps, remaining):
+                for i in range(n):
+                    grad[i] += c * p * X[j][i]
+            for i in range(n):
+                grad[i] -= c * X[winner][i]
+        remaining.remove(winner)
+    return loss, grad
+
+
+def clogit_loss(w, races, lam):
+    total = sum(_race_loss_grad(w, r["X"], r["order"], False)[0] for r in races)
+    return total / max(1, len(races)) + lam / 2 * sum(wi * wi for wi in w)
+
+
+def train_clogit(races: list[dict], lam: float = 0.01, alpha: float = 0.05, beta: float = 0.9,
+                 epochs: int = 100, batch_size: int = 16, n_inits: int = 2, seed: int = 0) -> dict:
+    """races: [{"X": [[特徴…], …], "order": [1着の馬の番号, 2着, 3着]}, …]
+    ミニバッチ勾配降下法 + モーメンタム法(ロジスティック回帰と同じやり方)で w を学習する。"""
+    n = len(races[0]["X"][0])
+    rng = random.Random(seed)
+    best = None
+    for init in range(n_inits):
+        w = [rng.uniform(-0.05, 0.05) for _ in range(n)]
+        v = [0.0] * n
+        order = list(range(len(races)))
+        for epoch in range(epochs):
+            rng.shuffle(order)
+            for start in range(0, len(order), batch_size):
+                batch = order[start:start + batch_size]
+                grad = [0.0] * n
+                for d in batch:
+                    _, g = _race_loss_grad(w, races[d]["X"], races[d]["order"], True)
+                    for i in range(n):
+                        grad[i] += g[i]
+                for i in range(n):
+                    grad[i] = grad[i] / len(batch) + lam * w[i]
+                    v[i] = -alpha * grad[i] + beta * v[i]
+                    w[i] += v[i]
+        final = clogit_loss(w, races, lam)
+        if best is None or final < best["loss"]:
+            best = {"w": w, "loss": final, "init": init}
+    return best
+
+
+def blend(p_model: list[float], odds: list[float | None], a: float, b: float) -> list[float]:
+    """自分のモデルの勝率と、オッズから出る世間の勝率を組み合わせる(Benter の方法)。
+    p ∝ p_model^a × p_market^b 。オッズが1頭でも欠けていたら、自分のモデルの勝率をそのまま返す。"""
+    if not odds or any(not o or o <= 0 for o in odds):
+        return p_model
+    inv = [1 / o for o in odds]
+    s = sum(inv)
+    p_mkt = [x / s for x in inv]
+    return softmax([a * math.log(pm + 1e-12) + b * math.log(pk + 1e-12) for pm, pk in zip(p_model, p_mkt)])
+
+
+def fit_blend(races: list[dict], steps: int = 400, lr: float = 0.5) -> tuple[float, float]:
+    """オッズのあるレースで、組み合わせの a, b を決める(2つの特徴 log p_model, log p_market の条件付きロジット)。
+    races: [{"p_model": [...], "odds": [...], "winner": 番号}]"""
+    data = []
+    for r in races:
+        inv = [1 / o for o in r["odds"]]
+        s = sum(inv)
+        data.append({"X": [[math.log(pm + 1e-12), math.log(x / s + 1e-12)] for pm, x in zip(r["p_model"], inv)],
+                     "order": [r["winner"]]})
+    w = [0.5, 0.5]
+    for _ in range(steps):
+        grad = [0.0, 0.0]
+        for r in data:
+            _, g = _race_loss_grad(w, r["X"], r["order"], True)
+            grad[0] += g[0]
+            grad[1] += g[1]
+        w = [w[0] - lr * grad[0] / len(data), w[1] - lr * grad[1] / len(data)]
+    return round(w[0], 3), round(w[1], 3)

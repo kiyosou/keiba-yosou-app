@@ -1,34 +1,12 @@
 {% extends "base.html" %}
 {% block title %}レーティング{% endblock %}
 {% block content %}
-<h1>レーティング(加点方式)</h1>
+<h1>レーティング</h1>
 
-<div class="pick-row">
-    <span class="pick-label">日付</span>
-    <div class="venue-tabs">
-        {% for d in dates %}
-        <a href="/rating?date={{ d }}" class="{% if d == date %}current{% endif %}">{{ d[5:] | replace("-", "/") }}</a>
-        {% endfor %}
-        {% if older_dates %}
-        <form method="get" action="/rating" class="older-dates">
-            <select name="date" onchange="this.form.submit()">
-                <option value="">それより前</option>
-                {% for d in older_dates %}<option value="{{ d }}" {% if d == date %}selected{% endif %}>{{ d }}</option>{% endfor %}
-            </select>
-        </form>
-        {% endif %}
-    </div>
-</div>
+{% from "picker.html" import date_picker %}
+{{ date_picker(months, date, venue, "/rating?date={d}&venue={v}") }}
 
 {% if venues %}
-<div class="pick-row">
-    <span class="pick-label">競馬場</span>
-    <div class="venue-tabs">
-        {% for v in venues %}
-        <a href="/rating?date={{ date }}&venue={{ v }}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
-        {% endfor %}
-    </div>
-</div>
 
 <h2>{{ date }} {{ venue }}</h2>
 <form action="/rating/day-going" method="post" class="inline-form day-going-form">

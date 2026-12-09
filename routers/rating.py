@@ -17,6 +17,7 @@ import rating as R
 import learning as L
 from run_store import runs_before
 import app_cache
+from picker import picker_months
 
 router = APIRouter()
 
@@ -286,7 +287,8 @@ def finishes_for_race(session, race: Race, data: "RaceData | None" = None) -> di
 def rating_list(request: Request, date: str = "", venue: str = "", all: int = 0):
     """日付 → 競馬場 の順に選んで、その場のレースだけを出す。"""
     with Session(engine, expire_on_commit=False) as session:
-        dates = sorted(set(session.exec(select(Race.date).distinct()).all()), reverse=True)
+        pairs = session.exec(select(Race.date, Race.venue).distinct()).all()
+        dates = sorted({d for d, _ in pairs}, reverse=True)
         if date not in dates:
             date = dates[0] if dates else ""
         day_races = session.exec(select(Race).where(Race.date == date)
@@ -310,6 +312,7 @@ def rating_list(request: Request, date: str = "", venue: str = "", all: int = 0)
                   if venue else {"芝": "", "ダート": ""})
     return templates.TemplateResponse("rating_list.html", {
         "request": request, "dates": dates[:10], "older_dates": dates[10:], "date": date,
+        "months": picker_months(pairs),
         "venues": venues, "venue": venue, "items": items, "goings": goings,
         "going_choices": GOING_CHOICES, "show_all": bool(all), "n_hidden": n_hidden})
 
@@ -329,10 +332,20 @@ def rating_race(request: Request, race_id: int):
         info = data.info.get(race.id)
         learn = latest_learn(session)
         weights = json.loads(learn.weights_json) if learn and learn.weights_json else None
-        if weights:
-            mean = sum(r["ability"]["value"] for r in rows) / len(rows) if rows else 60
-            for r in rows:
-                r["prob"] = round(R.model_probability(weights, r["ability"]["value"], r["features"], mean) * 100)
+        if weights and weights.get("model") == "clogit" and rows:
+            # 自分のモデルの勝率(レースの中で比べる) → オッズがそろっていれば世間の見方と組み合わせて期待値を出す
+            mean = sum(r["ability"]["value"] for r in rows) / len(rows)
+            keys = ["ability"] + R.RULE_KEYS
+            wv = [weights.get(k, 0.0) for k in keys]
+            X = [[(r["ability"]["value"] - mean) / 10] + [r["features"][k] for k in R.RULE_KEYS] for r in rows]
+            p_model = L.race_probs(wv, X)
+            odds = [r["horse"].odds for r in rows]
+            p_final = L.blend(p_model, odds, weights.get("blend_a", 0.5), weights.get("blend_b", 0.5))
+            for r, pm, pf, o in zip(rows, p_model, p_final, odds):
+                r["win_prob"] = round(pf * 100, 1)
+                r["ev"] = round(pf * o, 2) if o else None
+        elif weights:
+            weights = None      # 古い学習結果(3着内のロジスティック回帰)は使わない
         finishes = finishes_for_race(session, race, data)
         for r in rows:
             r["finish"] = finishes.get(r["horse"].name)
@@ -626,7 +639,8 @@ def rating_settings_reset():
 # 学習
 # ---------------------------------------------------------------------------
 def build_dataset(session, s: dict) -> list[dict]:
-    """結果のあるレースごとに、各馬の入力 x と教師信号 t を作る。"""
+    """結果のあるレースごとに、各馬の入力 x(能力値の差・各ルール)と、1〜3着の馬の番号を作る。"""
+    from rating_models import Payout
     standard_table = load_standard_table(session)
     data = []
     entry_ids = {e.horse_id for e in session.exec(select(HorseEntry)).all()}
@@ -634,6 +648,9 @@ def build_dataset(session, s: dict) -> list[dict]:
     skip = unrated_race_ids(session)
     races = [r for r in session.exec(select(Race).order_by(Race.date, Race.race_number)).all() if r.id not in skip]
     rd = RaceData(session, races)      # 全レースの分をまとめて読む
+    win_pay = {}                       # 単勝の払戻金(期待値で買ったときの回収率を出すため)
+    for p in session.exec(select(Payout).where(Payout.kind == "単勝")).all():
+        win_pay.setdefault(p.race_id, {})[p.combo] = p.amount
     for race in races:
         finishes = rd.finishes(race)
         if not finishes:
@@ -642,19 +659,56 @@ def build_dataset(session, s: dict) -> list[dict]:
         if len(rows) < 4:
             continue
         race_mean = sum(r["ability"]["value"] for r in rows) / len(rows)
-        samples = []
+        X, totals, fin, odds, umaban = [], [], [], [], []
         for r in rows:
+            # 能力値は「そのレースの平均との差」で入れる(レースの中で比べるので)
+            X.append([(r["ability"]["value"] - race_mean) / 10] + [r["features"][k] for k in R.RULE_KEYS])
+            totals.append(r["total"])
             f = finishes.get(r["horse"].name)
-            t = 1 if f is not None and f <= 3 else 0
-            # 能力値は「そのレースの平均との差」で入れる。
-            # 絶対値だとGⅠの馬(90点台)も未勝利の馬(40点台)も同じように3頭が3着以内に来るので、
-            # 能力値がほとんど効かない(重みが小さすぎる)と学習されてしまう。
-            x = [1.0, (r["ability"]["value"] - race_mean) / 10] + [r["features"][k] for k in R.RULE_KEYS]
-            samples.append({"x": x, "t": t, "total": r["total"]})
-        if sum(sm["t"] for sm in samples) == 0:
+            fin.append(f if f is not None and f < 90 else 99)
+            odds.append(r["horse"].odds)
+            umaban.append(r["horse"].umaban)
+        order = sorted([i for i in range(len(rows)) if fin[i] <= 3], key=lambda i: fin[i])
+        if not order or fin[order[0]] != 1:
             continue
-        data.append({"race": race, "samples": samples})
+        data.append({"race": race, "X": X, "order": order, "totals": totals, "finish": fin,
+                     "odds": odds, "umaban": umaban, "win_pay": win_pay.get(race.id, {})})
     return data
+
+
+def _rank_metrics(races: list[dict], scores_of) -> dict:
+    """点(または確率)の高い順に並べたときの、1位の勝率・1位の3着内率・上位3頭の3着内率。"""
+    n = win = top1 = top3 = 0
+    for d in races:
+        sc = scores_of(d)
+        ranked = sorted(range(len(sc)), key=lambda i: sc[i], reverse=True)
+        n += 1
+        win += 1 if d["finish"][ranked[0]] == 1 else 0
+        top1 += 1 if d["finish"][ranked[0]] <= 3 else 0
+        top3 += sum(1 for i in ranked[:3] if d["finish"][i] <= 3)
+    return {"n": n, "win": round(win / n, 3) if n else 0, "top1_in3": round(top1 / n, 3) if n else 0,
+            "top3": round(top3 / (3 * n), 3) if n else 0}
+
+
+def _ev_backtest(races: list[dict], probs_of, thresholds=(1.0, 1.2, 1.5)) -> list[dict]:
+    """期待値(勝率×オッズ)が しきい値 以上の馬の単勝を100円ずつ買っていたら、の回収率。"""
+    out = []
+    for t in thresholds:
+        bet = ret = hits = n_races = 0
+        for d in races:
+            if any(not o for o in d["odds"]):
+                continue
+            n_races += 1
+            ps = probs_of(d)
+            for i, (p, o) in enumerate(zip(ps, d["odds"])):
+                if p * o >= t:
+                    bet += 100
+                    if d["finish"][i] == 1:
+                        hits += 1
+                        ret += d["win_pay"].get(str(d["umaban"][i]), round(o * 100))
+        out.append({"threshold": t, "races": n_races, "bet": bet, "ret": ret, "hits": hits,
+                    "rate": round(ret * 100 / bet) if bet else None})
+    return out
 
 
 @router.get("/rating/learn")
@@ -684,7 +738,7 @@ def rating_learn_page(request: Request, error: str = ""):
 
 
 @router.post("/rating/learn")
-def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs: str = Form("400"),
+def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs: str = Form("100"),
                      test_ratio: str = Form("0.3")):
     try:
         lam_v, alpha_v = float(lam), float(alpha)
@@ -704,44 +758,51 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
         # 日付の古いレースで学習し、新しいレースでテストする
         n_test = max(1, round(len(data) * ratio))
         train, test = data[:-n_test], data[-n_test:]
-        X = [sm["x"] for d in train for sm in d["samples"]]
-        T = [sm["t"] for d in train for sm in d["samples"]]
-        result = L.train_logistic(X, T, lam=lam_v, alpha=alpha_v, epochs=epochs_v)
+        result = L.train_clogit([{"X": d["X"], "order": d["order"]} for d in train],
+                                lam=lam_v, alpha=alpha_v, epochs=epochs_v)
         w = result["w"]
 
-        keys = ["bias", "ability"] + R.RULE_KEYS
+        keys = ["ability"] + R.RULE_KEYS
         weights = {k: round(v, 4) for k, v in zip(keys, w)}
-        weights["ability_relative"] = 1     # 能力値は「レースの平均との差」で学習した印
+        weights["model"] = "clogit"         # レースの中で比べる勝率のモデル(条件付きロジット)
+
+        # 自分のモデルの勝率と、オッズ(世間の見方)の組み合わせ方を決める(オッズのあるレースが30以上のとき)
+        with_odds = [d for d in train if all(d["odds"])]
+        if len(with_odds) >= 30:
+            weights["blend_a"], weights["blend_b"] = L.fit_blend(
+                [{"p_model": L.race_probs(w, d["X"]), "odds": d["odds"], "winner": d["order"][0]} for d in with_odds])
+            weights["blend_n"] = len(with_odds)
+        else:
+            weights["blend_a"], weights["blend_b"], weights["blend_n"] = 0.5, 0.5, 0
 
         # 重みを「能力値何点ぶんか」に直す: 能力値10点あたりの重みが w_ability なので、点 = wᵢ ÷ w_ability × 10
         # 当てはまった馬が少ないルールは、重みがあてにならないので「おすすめ」を出さない(反映もしない)
-        counts = {k: sum(1 for x in X if x[i + 2] != 0) for i, k in enumerate(R.RULE_KEYS)}
+        allX = [x for d in train for x in d["X"]]
+        counts = {k: sum(1 for x in allX if x[i + 1] != 0) for i, k in enumerate(R.RULE_KEYS)}
         suggested = {}
-        if w[1] > 1e-6:
-            for k, wi in zip(R.RULE_KEYS, w[2:]):
+        if w[0] > 1e-6:
+            for k, wi in zip(R.RULE_KEYS, w[1:]):
                 if counts[k] < MIN_RULE_SAMPLES:
                     continue
-                pts = round(wi / w[1] * 10, 1) or 0.0          # 0.1点刻み(-0 は 0 にする)
-                suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))  # データが少ないと極端な値になるので上限を設ける
+                pts = round(wi / w[0] * 10, 1) or 0.0          # 0.1点刻み(-0 は 0 にする)
+                suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))
 
-        # テスト: 学習した確率 と 今の点数の合計点 を、同じ混同行列で比べる
-        model_races = [[(L.predict(w, sm["x"]), sm["t"]) for sm in d["samples"]] for d in test]
-        current_races = [[(sm["total"], sm["t"]) for sm in d["samples"]] for d in test]
-        train_races = [[(L.predict(w, sm["x"]), sm["t"]) for sm in d["samples"]] for d in train]
+        # テスト: 学習したモデル と 今の点数 を、同じものさしで比べる
+        a_, b_ = weights["blend_a"], weights["blend_b"]
+        model_p = lambda d: L.race_probs(w, d["X"])
         metrics = {
-            "model_test": L.confusion_top3(model_races),
-            "current_test": L.confusion_top3(current_races),
-            "model_train": L.confusion_top3(train_races),
-            "loss_history": result["history"],
-            "final_loss": round(result["loss"], 4),
+            "model_test": _rank_metrics(test, model_p),
+            "current_test": _rank_metrics(test, lambda d: d["totals"]),
+            "ev_test": _ev_backtest(test, lambda d: L.blend(model_p(d), d["odds"], a_, b_)),
             "test_period": f"{test[0]['race'].date} 〜 {test[-1]['race'].date}",
             "train_period": f"{train[0]['race'].date} 〜 {train[-1]['race'].date}" if train else "",
             "rule_counts": counts,
+            "final_loss": round(result["loss"], 4),
         }
         run = LearnRun(
             created_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
             n_races=len(data), n_train_races=len(train), n_test_races=len(test),
-            n_samples=len(X),
+            n_samples=len(allX),
             weights_json=json.dumps(weights, ensure_ascii=False),
             suggested_json=json.dumps(suggested, ensure_ascii=False),
             metrics_json=json.dumps(metrics, ensure_ascii=False),

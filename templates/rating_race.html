@@ -84,7 +84,7 @@
             <th>順位</th><th>馬番</th><th>馬名</th><th>騎手</th>
             <th>能力値</th><th>当日の加減点</th><th>手動</th><th>合計</th>
             <th>単勝<br><span class="th-sub">(人気)</span></th><th>馬体重</th>
-            {% if has_model %}<th>3着内確率<br><span class="th-sub">(学習モデル)</span></th>{% endif %}
+            {% if has_model %}<th>勝率</th><th>期待値</th>{% endif %}
             {% if has_finish %}<th>着順</th>{% endif %}
         </tr>
     </thead>
@@ -112,11 +112,12 @@
             <td class="num-cell total-cell">{{ r.total }}</td>
             <td class="num-cell">{% if r.horse.odds %}{{ r.horse.odds }}<br><span class="muted-text">({{ r.live.popularity if r.live and r.live.popularity else "-" }})</span>{% else %}-{% endif %}</td>
             <td class="num-cell">{% if r.live and r.live.body_weight %}{{ r.live.body_weight }}<br><span class="muted-text">({{ "%+d"|format(r.live.body_weight_diff) if r.live.body_weight_diff is not none else "-" }})</span>{% else %}-{% endif %}</td>
-            {% if has_model %}<td class="num-cell">{{ r.prob }}%</td>{% endif %}
+            {% if has_model %}<td class="num-cell">{{ r.win_prob }}%</td>
+            <td class="num-cell ev-cell {{ 'ev-good' if r.ev and r.ev >= 1.2 else ('ev-ok' if r.ev and r.ev >= 1.0 else '') }}">{{ "%.2f"|format(r.ev) if r.ev else "-" }}</td>{% endif %}
             {% if has_finish %}<td class="num-cell">{{ r.finish if r.finish else "-" }}</td>{% endif %}
         </tr>
         <tr class="detail-row">
-            <td colspan="{{ 10 + (1 if has_model else 0) + (1 if has_finish else 0) }}">
+            <td colspan="{{ 10 + (2 if has_model else 0) + (1 if has_finish else 0) }}">
                 <details>
                     <summary>能力値の内訳・手動の加減点</summary>
                     {% if not r.has_data %}

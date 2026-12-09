@@ -5,34 +5,10 @@
 <h1>結果一覧</h1>
 
 {% if dates %}
-<div class="pick-row">
-    <span class="pick-label">日付</span>
-    <div class="venue-tabs">
-        {% for d in dates %}
-        <a href="/results/list?date={{ d }}" class="{% if d == date %}current{% endif %}">{{ d[5:] | replace("-", "/") }}</a>
-        {% endfor %}
-        {% if older_dates %}
-        <form method="get" action="/results/list" class="older-dates">
-            <select name="date" onchange="this.form.submit()">
-                <option value="">それより前</option>
-                {% for d in older_dates %}<option value="{{ d }}" {% if d == date %}selected{% endif %}>{{ d }}</option>{% endfor %}
-            </select>
-        </form>
-        {% endif %}
-    </div>
-</div>
-
-<div class="pick-row">
-    <span class="pick-label">競馬場</span>
-    <div class="venue-tabs">
-        {% for v in venues %}
-        <a href="/results/list?date={{ date }}&venue={{ v }}{% if hit %}&hit=1{% endif %}" class="{% if v == venue %}current{% endif %}">{{ v }}</a>
-        {% endfor %}
-    </div>
-</div>
+{% from "picker.html" import date_picker %}
+{{ date_picker(months, date, venue, "/results/list?date={d}&venue={v}" ~ ("&hit=1" if hit else "")) }}
 
 <div class="top-actions">
-    <h2 style="margin:0;">{{ date }} {{ venue }}</h2>
     {% if hit %}
     <a class="btn-link" href="/results/list?date={{ date }}&venue={{ venue }}">すべて表示</a>
     {% else %}
@@ -60,32 +36,26 @@
     <button type="submit">この買い方で判定する</button>
 </form>
 
-{% macro total_box(title, t, note="") %}
-<div class="vs-box">
-    <div class="vs-title">{{ title }}</div>
-    {% if t.races %}
-    <div class="vs-rate {{ 'stat-hit' if t.return >= t.invest else '' }}">{{ t.rate }}</div>
-    <div class="vs-line">{{ "{:,}".format(t.invest) }}円 → {{ "{:,}".format(t["return"]) }}円 <span class="{{ 'stat-hit' if t.profit >= 0 else 'stat-miss' }}">({{ "{:+,}".format(t.profit) }}円)</span></div>
-    <div class="vs-line muted-text">{{ t.races }}レース中 {{ t.hit_races }}レース的中(単勝 {{ t.win_hits }}・馬連 {{ t.umaren_hits }})</div>
-    {% else %}
-    <div class="vs-line muted-text">{{ note or "払戻金が入っているレースがありません" }}</div>
-    {% endif %}
-</div>
-{% endmacro %}
+{% macro cell(t) -%}
+{% if t.races %}
+<strong class="rec-rate {{ 'stat-hit' if t['return'] >= t.invest else '' }}">{{ t.rate }}</strong>
+<span class="rec-sub">{{ "{:,}".format(t.invest) }}円 → {{ "{:,}".format(t["return"]) }}円 ・ {{ t.hit_races }}/{{ t.races }}R的中</span>
+{% else %}<span class="muted-text">-</span>{% endif %}
+{%- endmacro %}
 
-<h3 class="vs-heading">{{ date }} {{ venue }} の成績</h3>
-<div class="vs-row">
-    {{ total_box("AI(" ~ (bets.win and "単勝" ~ bets.win ~ "位" or "") ~ (bets.umaren_a and " 馬連" ~ bets.umaren_a ~ "-" ~ bets.umaren_b ~ "位" or "") ~ ")", ai_total, "新馬・障害を除いた、払戻金があるレースで計算します") }}
-    {{ total_box("自分", my_total, "このページのレースで、まだ買い目を登録していません") }}
-</div>
-{% if vs_me.races %}
-<p class="muted-text">自分が買った{{ vs_me.races }}レースだけで比べると: AI {{ vs_ai.rate }} ／ 自分 {{ vs_me.rate }}</p>
-{% endif %}
-
-<h3 class="vs-heading">対決(全期間・自分が買ったレースだけ)</h3>
-<div class="vs-row">
-    {{ total_box("AI", all_ai, "自分の買い目を登録したレースがまだありません") }}
-    {{ total_box("自分", all_me, "まだ買い目がありません") }}
+<div class="card rec-card">
+    <h2>回収率</h2>
+    <table class="rec-table">
+        <thead><tr><th></th><th>AI</th><th>自分</th></tr></thead>
+        <tbody>
+        {% for row in summary %}
+            <tr class="{{ 'rec-main' if loop.first }}"><td>{{ row.label }}</td><td>{{ cell(row.ai) }}</td><td>{{ cell(row.me) }}</td></tr>
+        {% endfor %}
+        {% if vs_all_me.races %}
+            <tr class="rec-vs"><td>自分が買ったレースだけ(全期間)</td><td>{{ cell(vs_all_ai) }}</td><td>{{ cell(vs_all_me) }}</td></tr>
+        {% endif %}
+        </tbody>
+    </table>
 </div>
 
 {% if rows %}

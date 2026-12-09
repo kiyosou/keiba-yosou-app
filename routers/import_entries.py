@@ -59,13 +59,21 @@ async def entries_import(request: Request, raw_text: str = Form(""), overwrite: 
 def run_entries(job: dict, session, days: list[dict], overwrite: bool):
     job["message"] = "基準タイムを読み込んでいます"
     standard_table = load_standard_times(session)
+    # 出走表(R/H行)を先に全部入れてから、オッズ(O行)を入れる。
+    # 出走表とオッズのファイルを一緒に選んだとき、選んだ順番に関係なく「馬が見つからない」にならないようにするため。
+    groups = {}
+    def group_of(day):
+        key = (day["date"], day["venue"])
+        if key not in groups:
+            groups[key] = {"day_label": f"{day['date']} {day['venue']}", "results": []}
+            job["groups"].append(groups[key])
+        return groups[key]
     for day in days:
-        group = {"day_label": f"{day['date']} {day['venue']}", "results": []}
-        job["groups"].append(group)
         if day["races"]:
-            _import_day(session, job, group, day, overwrite, standard_table)
+            _import_day(session, job, group_of(day), day, overwrite, standard_table)
+    for day in days:
         if day["odds"]:
-            _update_odds(session, job, group, day)
+            _update_odds(session, job, group_of(day), day)
 
 
 def _score_past_races(standard_table: dict, past_races: list[dict], age_category: str) -> dict:

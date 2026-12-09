@@ -1,6 +1,7 @@
 from race_presets import RACE_NAME_PRESETS
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import RedirectResponse
+from picker import picker_months
 from sqlmodel import Session, select
 
 from database import engine
@@ -40,7 +41,11 @@ def add_race(
 
 @router.get("/races")
 def races_dates(request: Request, venue: str = ""):
-    """日付の一覧。絞り込みは競馬場だけ。日付ごとに、その日の開催場のボタンを並べる。"""
+    """レース一覧は、いちばん新しい開催日の画面を開く(日にち・場はその画面の「選択」から選ぶ)。"""
+    with Session(engine) as session:
+        latest = session.exec(select(Race.date).order_by(Race.date.desc())).first()
+    if latest:
+        return RedirectResponse(f"/races/{latest}" + (f"?venue={venue}" if venue else ""), status_code=303)
     with Session(engine) as session:
         races = session.exec(select(Race)).all()
 
@@ -71,8 +76,9 @@ def races_by_date(request: Request, date: str, venue: str = ""):
         ).first() if venue else None
         venue_bias = {"turf_bias": bias.turf_bias if bias else "", "dirt_bias": bias.dirt_bias if bias else ""}
 
-        # 前後の開催日(同じ競馬場があればその場を開く)
-        all_dates = sorted(set(r.date for r in session.exec(select(Race)).all()))
+        # 日にち・場の選択画面用と、前後の開催日
+        pairs = session.exec(select(Race.date, Race.venue).distinct()).all()
+        all_dates = sorted({d for d, _ in pairs})
     idx = all_dates.index(date) if date in all_dates else -1
     prev_date = all_dates[idx - 1] if idx > 0 else None
     next_date = all_dates[idx + 1] if 0 <= idx < len(all_dates) - 1 else None
@@ -80,7 +86,7 @@ def races_by_date(request: Request, date: str, venue: str = ""):
     return templates.TemplateResponse("races.html", {
         "request": request, "races": race_list, "date": date, "venue": venue,
         "day_venues": day_venues, "venue_bias": venue_bias,
-        "prev_date": prev_date, "next_date": next_date,
+        "prev_date": prev_date, "next_date": next_date, "months": picker_months(pairs),
     })
 
 

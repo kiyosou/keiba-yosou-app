@@ -1,0 +1,55 @@
+{# 日にち・場を選ぶボタンと、押すと出る選択画面。
+   使い方: {% from "picker.html" import date_picker %} {{ date_picker(months, date, venue, "/rating?date={d}&venue={v}") }} #}
+{% macro date_picker(months, date, venue, url) -%}
+{% set cur_month = date[:7] if date else (months[-1].key if months else "") %}
+<div class="picker">
+    <button type="button" class="picker-open" onclick="document.getElementById('picker-modal').classList.add('open')">
+        <span class="picker-current">{% for m in months %}{% for d in m.days if d.date == date %}{{ d.label }}{% endfor %}{% endfor %} {{ venue }}</span>
+        <span class="picker-hint">日にち・場を選択 ▼</span>
+    </button>
+</div>
+<div class="picker-modal" id="picker-modal" onclick="if (event.target === this) this.classList.remove('open')">
+    <div class="picker-box">
+        <div class="picker-head">
+            <button type="button" class="picker-prev">← 前の月</button>
+            <strong class="picker-month-label"></strong>
+            <button type="button" class="picker-next">次の月 →</button>
+            <button type="button" class="picker-close" onclick="document.getElementById('picker-modal').classList.remove('open')">✕</button>
+        </div>
+        {% for m in months %}
+        <div class="picker-month" data-key="{{ m.key }}" data-label="{{ m.label }}" {% if m.key != cur_month %}hidden{% endif %}>
+            {% for d in m.days %}
+            <div class="picker-day">
+                <div class="picker-date">{{ d.label }}</div>
+                <div class="picker-venues">
+                    {% for v in d.venues %}
+                    <a href="{{ url.replace('{d}', d.date).replace('{v}', v) }}" class="{% if d.date == date and v == venue %}current{% endif %}">{{ v }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="empty-message">まだレースがありません。</p>
+        {% endfor %}
+    </div>
+</div>
+<script>
+(function () {
+    const modal = document.getElementById('picker-modal');
+    const months = Array.from(modal.querySelectorAll('.picker-month'));
+    const label = modal.querySelector('.picker-month-label');
+    let i = Math.max(0, months.findIndex(m => !m.hidden));
+    function show() {
+        months.forEach((m, k) => { m.hidden = k !== i; });
+        if (months[i]) label.textContent = months[i].dataset.label;
+        modal.querySelector('.picker-prev').disabled = i <= 0;
+        modal.querySelector('.picker-next').disabled = i >= months.length - 1;
+    }
+    modal.querySelector('.picker-prev').onclick = () => { if (i > 0) { i--; show(); } };
+    modal.querySelector('.picker-next').onclick = () => { if (i < months.length - 1) { i++; show(); } };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.remove('open'); });
+    show();
+})();
+</script>
+{%- endmacro %}
