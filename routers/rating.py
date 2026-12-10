@@ -50,6 +50,12 @@ def _ensure_settings_db(session) -> dict:
                 row.value = new
                 session.add(row)
                 added = True
+    jt = rows.get("jockey_top")
+    if jt and (jt.text or "").strip() in ("", "自動"):
+        # いったん「自動」にしたものは、元の12人のリストに戻す(この中から芝・ダート別に絞り込む)
+        jt.text = R.OLD_JOCKEY_TEXT
+        session.add(jt)
+        added = True
     for i, (key, label, kind, value, text, note) in enumerate(R.DEFAULT_SETTINGS):
         if key not in rows:
             session.add(RatingSetting(key=key, label=label, kind=kind, value=float(value),
@@ -253,6 +259,7 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     import pace as P
     table = P.load_pace_table(session)
     race_d["pace"] = P.race_marks({h.name: P.horse_profile(runs_by_horse.get(h.id, []), table) for h in horses})
+    race_d["jockey_rates"] = P.load_jockey_table(session).get(race.surface, {})
 
     rows = []
     for h in horses:
@@ -612,15 +619,28 @@ def rating_check(request: Request, date: str = ""):
 # ---------------------------------------------------------------------------
 @router.get("/rating/settings")
 def rating_settings(request: Request, saved: int = 0):
+    import pace as P
     with Session(engine, expire_on_commit=False) as session:
         s = ensure_settings(session)
+        table = P.load_jockey_table(session)
+    # 設定のリストの騎手の、芝・ダート別の成績(上位騎手になるか)
+    line = s["jockey_min_rate"]["value"] / 100
+    jockeys = {}
+    for surf in ("芝", "ダート"):
+        lst = []
+        for n in sorted(R._jockey_list(s), key=lambda n: -(table[surf].get(n, (0, 0))[0])):
+            rate, rides = table[surf].get(n, (None, 0))
+            ok = rides < R.JOCKEY_MIN_RIDES or rate is None or rate >= line
+            lst.append({"name": n, "rate": rate, "rides": rides, "ok": ok})
+        jockeys[surf] = lst
     groups = {"base": [], "param": [], "rule": []}
     for key, label, kind, value, text, note in R.DEFAULT_SETTINGS:
         item = dict(s[key])
         item["key"] = key
         item["default"] = value
         groups[kind].append(item)
-    return templates.TemplateResponse("rating_settings.html", {"request": request, "groups": groups, "saved": saved})
+    return templates.TemplateResponse("rating_settings.html", {"request": request, "groups": groups, "saved": saved,
+                                                               "jockeys": jockeys})
 
 
 @router.post("/rating/settings")

@@ -28,7 +28,11 @@
             <td><input type="checkbox" name="enabled_{{ it.key }}" value="1" {% if it.enabled %}checked{% endif %} class="check-input"></td>
             <td class="wrap-cell">{{ it.label }}
                 {% if it.key == "jockey_top" %}
-                <textarea name="text_{{ it.key }}" rows="3" class="settings-textarea">{{ it.text }}</textarea>
+                <textarea name="text_{{ it.key }}" rows="2" class="settings-textarea">{{ it.text }}</textarea>
+                <div class="muted-text">今回の芝・ダートでの3着内率(✕ は最低ライン未満で、上位騎手にしない):<br>
+                {% for surf in ("芝", "ダート") %}<strong>{{ surf }}</strong>
+                {% for j in jockeys.get(surf, []) %}<span class="{{ '' if j.ok else 'stat-miss' }}">{{ '' if j.ok else '✕' }}{{ j.name }}({% if j.rides >= 30 %}{{ "%.0f"|format(j.rate * 100) }}%{% else %}データ不足{% endif %})</span>{% if not loop.last %}・{% endif %}{% endfor %}<br>{% endfor %}
+                </div>
                 {% elif it.key in ("front_course", "short_corner_inner", "long_start_closer", "turf_start_outer", "kansai_in_kanto") %}
                 <br><input type="text" name="text_{{ it.key }}" value="{{ it.text }}" class="settings-textarea">
                 {% endif %}

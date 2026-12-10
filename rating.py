@@ -76,6 +76,8 @@ DEFAULT_SETTINGS = [
     ("margin_coef", "着差の補正(1600m換算で1秒あたりの点)", "param", 5, "",
      "勝った馬は2着との差だけ足し、負けた馬は1着との差だけ引く。結果を取り込んだレースだけ(着差が分かる走り)"),
     ("margin_clip", "着差の補正の上限(±点)", "param", 5, "", "大差がついた1走で点が動きすぎないようにする"),
+    ("jockey_min_rate", "上位騎手の最低ライン(芝・ダート別の3着内率 %)", "param", 30, "",
+     "上位騎手のリストの騎手でも、今回の芝・ダートでの3着内率がこれ未満なら上位騎手にしない(30騎乗以上の騎手だけ判定)"),
     ("going_turf_yaya", "芝・稍重のとき基準タイムに足す秒(1000mあたり)", "param", 0.3, "", ""),
     ("going_turf_omo", "芝・重のとき基準タイムに足す秒(1000mあたり)", "param", 0.6, "", ""),
     ("going_turf_furyo", "芝・不良のとき基準タイムに足す秒(1000mあたり)", "param", 1.0, "", ""),
@@ -85,37 +87,40 @@ DEFAULT_SETTINGS = [
     ("going_dirt_furyo", "ダート・不良のとき基準タイムに足す秒(1000mあたり)", "param", -0.5, "", ""),
 
     # 当日の加減点ルール
-    ("jockey_top", "上位騎手が騎乗", "rule", 3, "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良",
-     "騎手の名前はカンマ区切り。出馬表の書き方(例: C.ルメール)に合わせる"),
+    ("jockey_top", "上位騎手が騎乗(芝・ダート別)", "rule", 3, "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良",
+     "ここに書いた騎手(カンマ区切り)の中から、今回の芝・ダートでの3着内率が「上位騎手の最低ライン」以上の騎手だけを上位騎手にする。"
+     "騎乗数が少なくて率が出せない騎手(短期免許など)は、そのまま上位騎手にする"),
     ("jockey_change_top", "乗り替わりで上位騎手に", "rule", 1, "", "前走と騎手が違い、今回が上位騎手"),
-    ("dist_fit", "同じ馬場・距離±200mで3着以内あり", "rule", 3, "", ""),
+    ("jockey_change", "乗り替わり(上位騎手以外に)", "rule", -2, "", "前走と騎手が違い、今回が上位騎手ではない"),
+    ("dist_fit", "距離適性(同じ馬場・距離±200mでの好走)", "rule", 3, "",
+     "段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1)。1回走って1回好走=0.5、3回中3回=0.75 → × この点"),
     ("dist_change", "前走から距離が400m以上変わる", "rule", -2, "", ""),
-    ("course_fit", "同じ競馬場・同じ馬場で3着以内あり", "rule", 2, "", ""),
+    ("course_fit", "コース適性(同じ競馬場・同じ馬場での好走)", "rule", 2, "", "段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1) × この点"),
     ("surface_change", "前走と芝・ダートが違う", "rule", -2, "", ""),
-    ("heavy_good", "道悪(重・不良)の日で、道悪の3着以内あり", "rule", 3, "", "レースの馬場状態を「重」か「不良」にしたときだけ効く"),
+    ("heavy_good", "道悪の日で、道悪での好走", "rule", 3, "", "レースの馬場状態が「重」か「不良」のときだけ。段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1) × この点"),
     ("heavy_bad", "道悪の日で、道悪を2走以上走って全部6着以下", "rule", -3, "", ""),
     ("layoff", "休み明け(前走から12週以上)", "rule", -3, "", ""),
     ("short_rest", "連闘・中1週(前走から9日以内)", "rule", -1, "", ""),
     ("class_up", "昇級初戦(前走より上のクラス)", "rule", -2, "", ""),
     ("weight_diff", "斤量が前走より重い(1kgあたり)", "rule", -1, "", "前走より2kg重ければ 2 × この点"),
-    ("solo_front", "逃げ馬が自分だけ(単騎逃げ)", "rule", 4, "", "脚質はランキング画面の脚質を使う"),
-    ("front_crowd", "逃げ馬3頭以上で、自分が逃げ・先行", "rule", -2, "", "ハイペースで前が苦しくなる"),
-    ("closer_benefit", "逃げ馬3頭以上で、自分が差し・追込", "rule", 2, "", ""),
-    ("front_course", "前が有利な競馬場で、逃げ・先行", "rule", 2, "中山",
+    ("solo_front", "単騎逃げ(テンの速い馬が自分だけ)", "rule", 4, "", "このメンバーでテン1位で、2位との差が大きい(楽に逃げられそう)"),
+    ("front_crowd", "ハイペース予想で、前に行く馬", "rule", -2, "", "テンの速い馬が3頭以上のレース。前に行く度合い(0〜1) × この点"),
+    ("closer_benefit", "ハイペース予想で、後ろから行く馬", "rule", 2, "", "後ろから行く度合い(0〜1) × この点"),
+    ("front_course", "前が有利な競馬場で、前に行く馬", "rule", 2, "中山",
      "競馬場はカンマ区切り。「中山」なら芝もダートも、「中山芝」「中山ダ」なら片方だけ"),
     # --- コースの特徴 ---
-    ("same_turn_good", "今回と同じ回り(右/左)で3着以内あり", "rule", 2, "", "右回り: 札幌・函館・福島・中山・京都・阪神・小倉 / 左回り: 東京・新潟・中京"),
+    ("same_turn_good", "回り適性(今回と同じ回りでの好走)", "rule", 2, "", "段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1) × この点。右回り: 札幌・函館・福島・中山・京都・阪神・小倉 / 左回り: 東京・新潟・中京"),
     ("first_turn", "今回の回り(右/左)を初めて走る", "rule", -2, "", "JRAの平地を2走以上している馬だけ"),
     ("turn_biased", "3着以内が反対の回りに集中している", "rule", -2, "", "3着以内が2回以上あって、全部が今回と反対の回り"),
     ("flat_to_slope", "今回は急坂のコースで、3着以内が平坦コースだけ", "rule", -2, "", "急坂: 中山・阪神・中京・東京 / 平坦: それ以外"),
     ("local_only", "今回メイン4場で、ローカルでしか走れていない", "rule", -2, "",
      "直近の走りでメイン4場(東京・中山・阪神・京都)の3着以内が無く、走りの半分以上がローカル"),
-    ("inner_turn_front", "内回りのレースで、逃げ・先行", "rule", 1, "", "出走表に内回り・外回りが入っているレースだけ"),
-    ("outer_turn_closer", "外回りのレースで、差し", "rule", 1, "", ""),
+    ("inner_turn_front", "内回りのレースで、前に行く馬", "rule", 1, "", "前に行く度合い(0〜1) × この点"),
+    ("outer_turn_closer", "外回りのレースで、後ろから行く馬", "rule", 1, "", "後ろから行く度合い(0〜1) × この点"),
     ("short_corner_inner", "1コーナーまでが短いコースで、内枠(1〜2枠)", "rule", 2,
      "東京芝2000,東京芝1800,中山芝1800,中山芝2500,小倉芝1800,札幌芝1500",
      "コースは「競馬場+芝/ダ+距離」をカンマ区切り。Claudeの案なので、違うと思ったら直してください"),
-    ("long_start_closer", "スタートが100m延びたコースで、差し・追込", "rule", 2,
+    ("long_start_closer", "スタートが100m延びたコースで、後ろから行く馬", "rule", 2,
      "中京ダ1900,中京芝2200,阪神芝2200,阪神芝2600", "長い方の距離のコース。差し・追込が決まりやすい"),
     ("turf_start_outer", "芝スタートのダートで、外枠(7〜8枠)", "rule", 2,
      "福島ダ1150,新潟ダ1200,中山ダ1200,中京ダ1400,京都ダ1400,阪神ダ1400,東京ダ1600,阪神ダ2000",
@@ -133,12 +138,12 @@ DEFAULT_SETTINGS = [
     ("pace_ten", "展開: テン上位(最大5頭)", "rule", 0, "", ""),
     ("pace_makuri", "展開: まくり候補(4角までに位置を上げる)", "rule", 0, "", "1角→4角で頭数の15%以上位置を上げることが多い馬"),
     ("pace_agari", "展開: 末脚上位3頭", "rule", 0, "", "上がり指数 = 上がり3Fをコースの平均と比べ、ペースで補正したもの"),
-    ("pace_solo_nige", "展開: 楽に逃げられそうな逃げ候補", "rule", 0, "", "テンの速い馬が1頭だけのレースの逃げ候補"),
     ("pace_high_agari", "展開: ハイペース予想で末脚上位", "rule", 0, "", "テンの速い馬が3頭以上のレース"),
     ("pace_slow_front", "展開: スロー予想で前に行ける馬", "rule", 0, "", "テンの速い馬がいないレースで、1角で前の方にいることが多い馬"),
 ]
 
 RULE_KEYS = [s[0] for s in DEFAULT_SETTINGS if s[2] == "rule"]
+OLD_JOCKEY_TEXT = "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良"   # 前の初期値(これのままなら「自動」に切りかえる)
 
 
 def settings_to_dict(rows) -> dict:
@@ -575,23 +580,25 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     distance = race.get("distance") or 0
     going = (race.get("going") or "").split("/")[0]
 
-    tops = _jockey_list(s)
+    tops = _top_jockeys(s, race)
     jockey = _norm_name(entry.get("jockey", ""))
+    prev_jockey = _norm_name(runs[0].get("jockey", "")) if runs else ""
+    changed = bool(jockey and prev_jockey and prev_jockey != jockey)
     if jockey and jockey in tops:
         x["jockey_top"] = 1.0
-        prev_jockey = _norm_name(runs[0].get("jockey", "")) if runs else ""
-        if prev_jockey and prev_jockey != jockey:
+        if changed:
             x["jockey_change_top"] = 1.0
+    elif changed:
+        x["jockey_change"] = 1.0
 
     def top3(r):
         f = finish_number(r)
         return f is not None and f <= 3
 
-    if any(top3(r) and r.get("surface") == surface and r.get("distance")
-           and abs(r["distance"] - distance) <= 200 for r in usable):
-        x["dist_fit"] = 1.0
-    if any(top3(r) and r.get("surface") == surface and r.get("venue") == race.get("venue") for r in flat):
-        x["course_fit"] = 1.0
+    x["dist_fit"] = fit_score([r for r in usable if r.get("surface") == surface and r.get("distance")
+                               and abs(r["distance"] - distance) <= 200], top3)
+    x["course_fit"] = fit_score([r for r in flat if r.get("surface") == surface
+                                 and r.get("venue") == race.get("venue")], top3)
 
     if last:
         if last.get("distance") and distance and abs(last["distance"] - distance) >= 400:
@@ -604,7 +611,7 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     if going in ("重", "不良"):
         heavy = [r for r in usable if (r.get("going") or "").split("/")[0] in ("重", "不良")]
         if any(top3(r) for r in heavy):
-            x["heavy_good"] = 1.0
+            x["heavy_good"] = fit_score(heavy, top3)
         elif len(heavy) >= 2 and all(finish_number(r) >= 6 for r in heavy):
             x["heavy_bad"] = 1.0
 
@@ -621,8 +628,9 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
         x["weight_diff"] = max(0.0, float(entry["weight"]) - float(runs[0]["weight"]))
 
     style = entry.get("running_style", "")
-    if style in ("逃げ", "先行") and _is_front_course(race, s):
-        x["front_course"] = 1.0
+    front, back = front_back(entry, race)
+    if front and _is_front_course(race, s):
+        x["front_course"] = front
 
     # --- コースの特徴 ---
     venue = race.get("venue", "")
@@ -631,7 +639,7 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     if turn:
         turns_run = {turn_of(r.get("venue", "")) for r in flat}
         if any(turn_of(r.get("venue", "")) == turn for r in good):
-            x["same_turn_good"] = 1.0
+            x["same_turn_good"] = fit_score([r for r in flat if turn_of(r.get("venue", "")) == turn], top3)
         if len(flat) >= 2 and turn not in turns_run:
             x["first_turn"] = 1.0
         if len(good) >= 2 and all(turn_of(r.get("venue", "")) not in ("", turn) for r in good):
@@ -645,23 +653,21 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
         if not main_good and n_local * 2 >= len(recent):
             x["local_only"] = 1.0
     inout = race.get("inout", "")
-    if inout == "内" and style in ("逃げ", "先行"):
-        x["inner_turn_front"] = 1.0
-    if inout == "外" and style == "差し":
-        x["outer_turn_closer"] = 1.0
+    if inout == "内" and front:
+        x["inner_turn_front"] = front
+    if inout == "外" and back:
+        x["outer_turn_closer"] = back
     waku = entry.get("waku") or 0
     if waku and waku <= 2 and _course_in(race, s["short_corner_inner"]["text"]):
         x["short_corner_inner"] = 1.0
     if waku >= 7 and _course_in(race, s["turf_start_outer"]["text"]):
         x["turf_start_outer"] = 1.0
-    if style in ("差し", "追込") and _course_in(race, s["long_start_closer"]["text"]):
-        x["long_start_closer"] = 1.0
+    if back and _course_in(race, s["long_start_closer"]["text"]):
+        x["long_start_closer"] = back
     bf = race.get("bias_front") or 0.0
-    if bf:
-        if style in ("逃げ", "先行"):
-            x["today_front"] = round(bf, 2)
-        elif style in ("差し", "追込"):
-            x["today_front"] = round(-bf, 2)
+    if bf and (front or back):
+        # 前有利(bf>0)なら前に行く度合いのぶん上がり、後ろから行く度合いのぶん下がる
+        x["today_front"] = round(bf * (front - back), 2)
     bi = race.get("bias_inner") or 0.0
     if bi and waku:
         if waku <= 3:
@@ -674,15 +680,68 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     if race.get("pace"):
         from pace import pace_features
         x.update(pace_features(entry.get("name", ""), race["pace"]))
-    n_front = sum(1 for st in field_styles if st == "逃げ")
-    if style == "逃げ" and n_front == 1:
-        x["solo_front"] = 1.0
-    if n_front >= 3:
-        if style in ("逃げ", "先行"):
-            x["front_crowd"] = 1.0
-        elif style in ("差し", "追込"):
-            x["closer_benefit"] = 1.0
+    pace = race.get("pace") or {}
+    kind = pace.get("kind", "")
+    if pace.get("profiles"):
+        # テン指数から出した展開の予想を使う
+        mark = pace.get("marks", {}).get(entry.get("name", ""), {})
+        if mark.get("nige") and kind == "solo":
+            x["solo_front"] = 1.0
+        if kind == "high":
+            x["front_crowd"] = front
+            x["closer_benefit"] = back
+    else:
+        # 展開の指数が無いとき(手元で試すときなど)は、前の脚質の数え方
+        n_front = sum(1 for st in field_styles if st == "逃げ")
+        if style == "逃げ" and n_front == 1:
+            x["solo_front"] = 1.0
+        if n_front >= 3:
+            x["front_crowd"] = front
+            x["closer_benefit"] = back
     return x
+
+
+def fit_score(runs: list[dict], good) -> float:
+    """適性の段階的な点(0〜1未満): 好走の回数 ÷ (走った回数 + 1)。
+    1回走って1回好走=0.5、2回中2回=0.67、3回中3回=0.75、5回中1回=0.17。
+    走った回数が少ないほど割り引かれ、何度も好走している馬ほど 1 に近づく。"""
+    if not runs:
+        return 0.0
+    n_good = sum(1 for r in runs if good(r))
+    return round(n_good / (len(runs) + 1), 2)
+
+
+def front_back(entry: dict, race: dict) -> tuple[float, float]:
+    """前に行く度合い・後ろから行く度合い(それぞれ 0〜1)。
+    直近4走の1コーナーの位置(頭数で割った割合)の平均から出す: 0.1(ほぼ先頭)→前1.0、0.5→どちらも0、0.9→後ろ1.0。
+    展開の指数が無ければ、脚質から(逃げ1.0・先行0.6 / 差し0.6・追込1.0)。"""
+    prof = (race.get("pace") or {}).get("profiles", {}).get(entry.get("name", ""), {})
+    first = prof.get("first")
+    if first is not None:
+        front = max(0.0, min(1.0, (0.5 - first) / 0.4))
+        back = max(0.0, min(1.0, (first - 0.5) / 0.4))
+        return round(front, 2), round(back, 2)
+    style = entry.get("running_style", "")
+    return {"逃げ": (1.0, 0.0), "先行": (0.6, 0.0), "差し": (0.0, 0.6), "追込": (0.0, 1.0)}.get(style, (0.0, 0.0))
+
+
+def _top_jockeys(s: dict, race: dict) -> set:
+    """上位騎手: 設定のリストの騎手のうち、今回の芝・ダートでの3着内率が最低ライン以上の騎手。
+    race["jockey_rates"] = {騎手: (3着内率, 騎乗数)}(今回の芝・ダートの分)が無ければ、リストの全員。"""
+    names = _jockey_list(s)
+    rates = race.get("jockey_rates")
+    if rates is None:
+        return names
+    line = s["jockey_min_rate"]["value"] / 100
+    keep = set()
+    for n in names:
+        rate, rides = rates.get(n, (None, 0))
+        if rides < JOCKEY_MIN_RIDES or rate is None or rate >= line:
+            keep.add(n)
+    return keep
+
+
+JOCKEY_MIN_RIDES = 30
 
 
 def rate_horse(entry: dict, runs: list[dict], race: dict, field_styles: list[str],
@@ -696,7 +755,7 @@ def rate_horse(entry: dict, runs: list[dict], race: dict, field_styles: list[str
     rule_sum = 0.0
     for key in RULE_KEYS:
         st = s[key]
-        if not st["enabled"] or feats[key] == 0:
+        if not st["enabled"] or feats[key] == 0 or st["value"] == 0:
             continue
         pts = round(feats[key] * st["value"], 1)
         rule_sum += pts

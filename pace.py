@@ -233,7 +233,36 @@ def pace_features(name: str, race_pace: dict) -> dict:
         "pace_ten": 1.0 if m.get("ten_rank") else 0.0,
         "pace_makuri": 1.0 if m.get("makuri_rank") else 0.0,
         "pace_agari": 1.0 if m.get("agari_rank") and m["agari_rank"] <= 3 else 0.0,
-        "pace_solo_nige": 1.0 if m.get("nige") and kind == "solo" else 0.0,
         "pace_high_agari": 1.0 if m.get("agari_rank") and kind == "high" else 0.0,
         "pace_slow_front": 1.0 if kind == "slow" and (prof.get("first") is not None and prof["first"] <= 0.35) else 0.0,
     }
+
+
+# ---------------------------------------------------------------------------
+# 騎手の芝・ダート別の成績(上位騎手のリストを、芝・ダートで絞り込むのに使う)
+# ---------------------------------------------------------------------------
+def load_jockey_table(session) -> dict:
+    """{"芝": {騎手: (3着内率, 騎乗数)}, "ダート": {...}}(JRAの平地)"""
+    return app_cache.get("jockey_table", lambda: _build_jockey_table(session))
+
+
+def _build_jockey_table(session) -> dict:
+    import unicodedata
+    from rating_models import RunRecord
+    stats: dict[tuple, list] = {}
+    rows = session.exec(select(RunRecord.venue, RunRecord.class_text, RunRecord.surface,
+                               RunRecord.finish, RunRecord.jockey)).all()
+    for venue, cls, surface, finish, jockey in rows:
+        if venue not in JRA_VENUES or "障害" in (cls or "") or surface not in ("芝", "ダート"):
+            continue
+        name = unicodedata.normalize("NFKC", jockey or "").replace(" ", "").lstrip("▲△☆★◇")
+        f = re.sub(r"\D", "", str(finish or ""))
+        if not name or not f:
+            continue
+        st = stats.setdefault((name, surface), [0, 0])
+        st[0] += 1
+        st[1] += 1 if int(f) <= 3 else 0
+    table = {"芝": {}, "ダート": {}}
+    for (name, surface), (rides, good) in stats.items():
+        table[surface][name] = (good / rides, rides)
+    return table
