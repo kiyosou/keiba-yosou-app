@@ -96,11 +96,12 @@ DEFAULT_SETTINGS = [
     ("going_dirt_furyo", "ダート・不良のとき基準タイムに足す秒(1000mあたり)", "param", -0.5, "", ""),
 
     # 当日の加減点ルール
-    ("jockey_top", "上位騎手が騎乗(芝・ダート別)", "rule", 3, "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良",
+    ("jockey_top", "上位騎手が続けて騎乗(芝・ダート別)", "rule", 3, "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良",
      "ここに書いた騎手(カンマ区切り)の中から、今回の芝・ダートでの3着内率が「上位騎手の最低ライン」以上の騎手だけを上位騎手にする。"
      "騎乗数が少なくて率が出せない騎手(短期免許など)は、そのまま上位騎手にする"),
-    ("jockey_change_top", "乗り替わりで上位騎手に", "rule", 1, "", "前走と騎手が違い、今回が上位騎手"),
+    ("jockey_change_top", "乗り替わりで上位騎手に", "rule", 4, "", "前走と騎手が違い、今回が上位騎手(「続けて騎乗」とは重ならない)"),
     ("jockey_change", "乗り替わり(上位騎手以外に)", "rule", -2, "", "前走と騎手が違い、今回が上位騎手ではない"),
+    ("jockey_rules_v2", "(内部用: 騎手のルールを重ならない形にした印)", "meta", 1, "", ""),
     ("dist_fit", "距離適性(同じ馬場・距離±200mでの好走)", "rule", 3, "",
      "段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1)。1回走って1回好走=0.5、3回中3回=0.75 → × この点"),
     ("dist_change", "前走から距離が400m以上変わる", "rule", -2, "", ""),
@@ -609,10 +610,12 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     jockey = _norm_name(entry.get("jockey", ""))
     prev_jockey = _norm_name(runs[0].get("jockey", "")) if runs else ""
     changed = bool(jockey and prev_jockey and prev_jockey != jockey)
+    # 騎手の3つのルールは重ならない(1頭はどれか1つだけ): 上位騎手が続けて / 上位騎手に乗り替わり / それ以外に乗り替わり
     if jockey and jockey in tops:
-        x["jockey_top"] = 1.0
         if changed:
             x["jockey_change_top"] = 1.0
+        else:
+            x["jockey_top"] = 1.0
     elif changed:
         x["jockey_change"] = 1.0
 

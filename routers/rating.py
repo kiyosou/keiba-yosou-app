@@ -50,6 +50,14 @@ def _ensure_settings_db(session) -> dict:
                 row.value = new
                 session.add(row)
                 added = True
+    if rows and "jockey_rules_v2" not in rows:
+        # 騎手のルールを重ならない形に変えた: 前は「上位騎手が騎乗」+「乗り替わりで上位騎手に」の両方が付いていたので、
+        # 乗り替わりの点に、上位騎手の点を足しておく(合計が前と同じになるように)
+        top, chg = rows.get("jockey_top"), rows.get("jockey_change_top")
+        if top and chg:
+            chg.value = round(float(chg.value) + float(top.value), 1)
+            session.add(chg)
+            added = True
     jt = rows.get("jockey_top")
     if jt and (jt.text or "").strip() in ("", "自動"):
         # いったん「自動」にしたものは、元の12人のリストに戻す(この中から芝・ダート別に絞り込む)
@@ -639,6 +647,8 @@ def rating_settings(request: Request, saved: int = 0):
         jockeys[surf] = lst
     groups = {"base": [], "param": [], "rule": []}
     for key, label, kind, value, text, note in R.DEFAULT_SETTINGS:
+        if kind not in groups:
+            continue
         item = dict(s[key])
         item["key"] = key
         item["default"] = value
@@ -803,11 +813,86 @@ def rating_learn_page(request: Request, error: str = ""):
     })
 
 
+SUGGEST_LAMBDA = 0.05      # おすすめ: 今の点数からのずれを 0 に寄せる強さ
+MAX_STEP = 3.0             # おすすめ: 1回の学習で動かすのは今の点数から ±3点まで(何回か学習して少しずつ寄せる)
+Z_SURE, Z_MAYBE = 2.5, 1.5  # 信頼度: ずれ ÷ 標準誤差 がこれ以上なら「高」「中」(それ未満は「低」)
+
+
+def _shares(train: list[dict], pts: dict) -> tuple[float, float]:
+    """レースの中で、能力値とルールの合計がどれだけばらつくか(分散の平均)。"""
+    va = vr = 0.0
+    n = 0
+    for d in train:
+        a = [x[0] * 10 for x in d["X"]]                                   # 能力値(レース平均との差、点)
+        r = [sum(pts.get(k, 0.0) * x[i + 1] for i, k in enumerate(R.RULE_KEYS)) for x in d["X"]]
+        if len(a) < 2:
+            continue
+        ma, mr = sum(a) / len(a), sum(r) / len(r)
+        va += sum((v - ma) ** 2 for v in a) / len(a)
+        vr += sum((v - mr) ** 2 for v in r) / len(r)
+        n += 1
+    return (va / n, vr / n) if n else (1.0, 0.0)
+
+
+def suggest_points(train: list[dict], s: dict, counts: dict, share: float, alpha: float, epochs: int):
+    """おすすめの点数(今の点数から出発して、データがはっきり示すぶんだけ動かす)。
+    1) 今の点数のままの合計点(能力値+ルール)が、どれくらい勝ち負けを説明するか(強さ a)を学ぶ。
+    2) 合計点に足りない分を、ルールごとの「ずれ」として学ぶ(0 に寄せる正則化つき = はっきりしないものは動かない)。
+       ずれ ÷ 標準誤差 で信頼度(高 / 中 / 低)を出す。低は今の点数のまま、
+       中は半分だけ動かす。1回で動かすのは ±3点まで(学習をくり返して少しずつ寄せる)。
+    3) 全体の大きさを、ルールの合計が全体の share(例 3割)になるように合わせる(能力値で割って膨らむのを防ぐ)。"""
+    cur = {k: (s[k]["value"] if s[k]["enabled"] else 0.0) for k in R.RULE_KEYS}
+    # 1) 合計点(10点 = 1)の強さ
+    def combined(x):
+        return x[0] + sum(cur[k] * x[i + 1] for i, k in enumerate(R.RULE_KEYS)) / 10
+    base_races = [{"X": [[combined(x)] for x in d["X"]], "order": d["order"]} for d in train]
+    a = L.train_clogit(base_races, lam=0.0, alpha=alpha, epochs=epochs)["w"][0]
+    if a <= 1e-6:
+        return {}, {"error": "合計点が勝ち負けをほとんど説明していません"}
+    # 2) ルールごとのずれ
+    dev_races = [{"X": [[combined(x)] + x[1:] for x in d["X"]], "order": d["order"]} for d in train]
+    res = L.train_clogit(dev_races, lam=SUGGEST_LAMBDA, alpha=alpha, epochs=epochs,
+                         prior=[a] + [0.0] * len(R.RULE_KEYS), frozen=(0,))
+    wd = res["w"]
+    info = L.fisher_diag(wd, dev_races)
+    raw, conf = {}, {}
+    for i, k in enumerate(R.RULE_KEYS):
+        d_w = wd[i + 1]
+        se = 1 / math.sqrt(info[i + 1]) if info[i + 1] > 0 else float("inf")
+        z = d_w / se if se != float("inf") else 0.0
+        if counts.get(k, 0) < MIN_RULE_SAMPLES:
+            conf[k] = {"level": "データ不足", "z": 0.0}
+            raw[k] = cur[k]
+            continue
+        level = "高" if abs(z) >= Z_SURE else ("中" if abs(z) >= Z_MAYBE else "低")
+        conf[k] = {"level": level, "z": round(z, 1)}
+        delta = d_w * 10 / a
+        if level == "中":
+            delta *= 0.5                       # 信頼度・中: 半分だけ動かす
+        elif level == "低":
+            delta = 0.0
+        raw[k] = cur[k] + max(-MAX_STEP, min(MAX_STEP, delta))
+    # 3) 全体の大きさ: ルールの合計の割合を share に合わせる
+    va, vr_cur = _shares(train, cur)
+    _, vr_raw = _shares(train, raw)
+    scale = math.sqrt(share / (1 - share) * va / vr_raw) if vr_raw > 0 else 1.0
+    suggested = {}
+    for k in R.RULE_KEYS:
+        if conf[k]["level"] == "データ不足":
+            continue
+        pts = round(raw[k] * scale, 1) or 0.0
+        suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))
+    cur_share = vr_cur / (va + vr_cur) if va + vr_cur else 0
+    return suggested, {"conf": conf, "scale": round(scale, 2), "strength": round(a, 3),
+                       "share_now": round(cur_share * 100), "share_target": round(share * 100)}
+
+
 @router.post("/rating/learn")
 def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs: str = Form("100"),
-                     test_ratio: str = Form("0.3")):
+                     test_ratio: str = Form("0.3"), rule_share: str = Form("30")):
     try:
         lam_v, alpha_v = float(lam), float(alpha)
+        share_v = min(60.0, max(5.0, float(rule_share))) / 100
         epochs_v = max(10, min(3000, int(epochs)))
         ratio = min(0.5, max(0.1, float(test_ratio)))
     except ValueError:
@@ -841,17 +926,9 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
         else:
             weights["blend_a"], weights["blend_b"], weights["blend_n"] = 0.5, 0.5, 0
 
-        # 重みを「能力値何点ぶんか」に直す: 能力値10点あたりの重みが w_ability なので、点 = wᵢ ÷ w_ability × 10
-        # 当てはまった馬が少ないルールは、重みがあてにならないので「おすすめ」を出さない(反映もしない)
         allX = [x for d in train for x in d["X"]]
         counts = {k: sum(1 for x in allX if x[i + 1] != 0) for i, k in enumerate(R.RULE_KEYS)}
-        suggested = {}
-        if w[0] > 1e-6:
-            for k, wi in zip(R.RULE_KEYS, w[1:]):
-                if counts[k] < MIN_RULE_SAMPLES:
-                    continue
-                pts = round(wi / w[0] * 10, 1) or 0.0          # 0.1点刻み(-0 は 0 にする)
-                suggested[k] = max(-SUGGEST_LIMIT, min(SUGGEST_LIMIT, pts))
+        suggested, suggest_info = suggest_points(train, s, counts, share_v, alpha_v, epochs_v)
 
         # ---- オッズ+ルールのモデル: 世間の見方(オッズ)に比べて、どのルールの馬が勝ちやすいか ----
         # 入力の先頭に log(オッズから出る勝率) を入れて学習する。ルールの重みがプラスなら
@@ -891,6 +968,7 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
             "train_period": f"{train[0]['race'].date} 〜 {train[-1]['race'].date}" if train else "",
             "rule_counts": counts,
             "final_loss": round(result["loss"], 4),
+            "suggest": suggest_info,
         }
         run = LearnRun(
             created_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -899,7 +977,8 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
             weights_json=json.dumps(weights, ensure_ascii=False),
             suggested_json=json.dumps(suggested, ensure_ascii=False),
             metrics_json=json.dumps(metrics, ensure_ascii=False),
-            params_json=json.dumps({"lam": lam_v, "alpha": alpha_v, "epochs": epochs_v, "test_ratio": ratio}),
+            params_json=json.dumps({"lam": lam_v, "alpha": alpha_v, "epochs": epochs_v, "test_ratio": ratio,
+                                    "rule_share": round(share_v * 100)}),
         )
         session.add(run)
         session.commit()

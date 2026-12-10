@@ -303,3 +303,34 @@ def fit_blend(races: list[dict], steps: int = 400, lr: float = 0.5) -> tuple[flo
 def log_loss(races: list[dict], probs_of) -> float:
     """1着の馬に付けた勝率の -log の平均(小さいほど当てはまりが良い)。"""
     return sum(-math.log(probs_of(r)[r["order"][0]] + 1e-12) for r in races) / max(1, len(races))
+
+
+def fisher_diag(w: list[float], races: list[dict]) -> list[float]:
+    """重みごとの「情報量」(大きいほど、その重みはデータからはっきり決まっている)。
+    条件付きロジットでは、各段(1着・2着・3着)で「残っている馬の中での x のばらつき(確率で重みづけ)」を足したもの。
+    標準誤差 ≒ 1 / √情報量 。重み ÷ 標準誤差 が大きいほど「たまたま」ではない。"""
+    sp = races if races and "rows" in races[0] else _sparse(races)
+    n = len(w)
+    info = [0.0] * n
+    for race in sp:
+        rows = race["rows"]
+        us = [sum(w[i] * v for i, v in row) for row in rows]
+        remaining = list(range(len(rows)))
+        for k, winner in enumerate(race["order"]):
+            if winner not in remaining or len(remaining) < 2:
+                break
+            c = STAGE_WEIGHTS[k]
+            m = max(us[j] for j in remaining)
+            es = [math.exp(max(-50.0, us[j] - m)) for j in remaining]
+            z = sum(es)
+            mean = [0.0] * n
+            sq = [0.0] * n
+            for e, j in zip(es, remaining):
+                p = e / z
+                for i, v in rows[j]:
+                    mean[i] += p * v
+                    sq[i] += p * v * v
+            for i in range(n):
+                info[i] += c * (sq[i] - mean[i] ** 2)
+            remaining.remove(winner)
+    return info

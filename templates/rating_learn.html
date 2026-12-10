@@ -12,6 +12,9 @@
         <input type="hidden" name="alpha" value="{{ view.params.alpha if view and view.params.alpha is defined else 0.05 }}">
         <input type="hidden" name="epochs" value="100">
         <input type="hidden" name="test_ratio" value="{{ view.params.test_ratio if view and view.params.test_ratio is defined else 0.3 }}">
+        <label>ルールの割合(能力値以外)
+            <input type="number" name="rule_share" min="5" max="60" step="1" class="small-input"
+                   value="{{ view.params.rule_share if view and view.params.rule_share is defined else 30 }}">%</label>
         <button type="submit">学習する</button>
     </form>
 </div>
@@ -87,17 +90,24 @@
 
     {% if view.suggested %}
     <h3>おすすめの点数</h3>
+    {% set sg = m.suggest or {} %}
+    {% if sg.share_target is defined %}
+    <p class="muted-text">今の点数から出発して、データがはっきり示すルールだけ動かしています(信頼度が高は最大±3点、中はその半分、低は今の点数のまま)。
+        そのうえで、ルールの割合が {{ sg.share_target }}% になるように全体を ×{{ sg.scale }} しています(今の点数だと {{ sg.share_now }}%)。</p>
+    {% endif %}
     <div class="wide-table">
     <table>
-        <thead><tr><th>ルール</th><th>当てはまった馬</th><th>今の点数</th><th>おすすめ</th></tr></thead>
+        <thead><tr><th>ルール</th><th>当てはまった馬</th><th>今の点数</th><th>おすすめ</th><th>信頼度</th></tr></thead>
         <tbody>
         {% for rule in rules %}
             {% set cnt = (m.rule_counts or {}).get(rule.key) %}
+            {% set cf = (sg.conf or {}).get(rule.key) %}
             <tr>
                 <td>{{ rule.label }}</td>
                 <td>{{ cnt ~ "頭" if cnt is not none else "-" }}</td>
                 <td>{{ "%+g"|format(rule.current) }}</td>
                 <td>{% if rule.key in view.suggested %}<strong>{{ "%+g"|format(view.suggested[rule.key]) }}</strong>{% else %}<span class="muted-text">データ不足</span>{% endif %}</td>
+                <td>{% if cf %}<span class="{{ 'stat-hit' if cf.level == '高' else ('' if cf.level == '中' else 'muted-text') }}">{{ cf.level }}</span>{% endif %}</td>
             </tr>
         {% endfor %}
         </tbody>
