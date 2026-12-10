@@ -242,10 +242,14 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     # 走りの記録(台帳)から、このレースより前の走りを新しい順に読む
     by_name = data.runs_before([h.name for h in horses], race.date)
     runs_by_horse: dict[int, list] = {}
+    import race_level as RL
+    level_index = RL.load_index(session)
     for h in horses:
         runs = by_name.get(h.name, [])
         for run in runs:
             run["verdict"] = verdicts.get(verdict_key(h.name, run["date"]), "")
+            # 相手関係: そのレースの他の馬の、その後(今回より前)の成績
+            run["level"] = RL.level_of(run, h.name, race.date, level_index)
         runs_by_horse[h.id] = runs
     # 脚質: 出走表で決まっていなければ(過去走の無い出走表など)、走りの記録の前走の通過順から決める
     from day_data import guess_running_style

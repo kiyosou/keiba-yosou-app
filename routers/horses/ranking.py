@@ -14,23 +14,37 @@ def ranking_page(
     back_date: str = "", venue: str = "", surface: str = "",
     min_distance: str = "", max_distance: str = "",
 ):
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         race = session.get(Race, race_id)
         horses = session.exec(select(Horse).where(Horse.race_id == race_id)).all()
-        ranked = sorted(horses, key=lambda h: calculate_score(h), reverse=True)
-        horse_list = [
-            {
+        rated = {}
+        if race:
+            # レーティング(能力値+加減点)で並べる。脚質も、出走表に無ければ走りの記録(前走の通過順)から出す
+            from routers.rating import ensure_settings, load_standard_table, load_verdicts, rate_race
+            try:
+                rows = rate_race(session, race, ensure_settings(session), load_standard_table(session),
+                                 load_verdicts(session))
+                rated = {r["horse"].id: r for r in rows}
+            except Exception:
+                rated = {}
+        horse_list = []
+        for h in horses:
+            r = rated.get(h.id)
+            style = h.running_style if h.running_style in ("逃げ", "先行", "差し", "追込") else ""
+            if r and not style:
+                style = r["entry"].get("running_style") or ""
+            horse_list.append({
                 "id": h.id,
                 "name": h.name,
                 "waku": h.waku,
                 "umaban": h.umaban,
-                "score": calculate_score(h),
+                "score": r["total"] if r else calculate_score(h),
                 "odds": h.odds,
-                "running_style": h.running_style,
+                "running_style": style or "不明",
                 "memo_tag": h.memo_tag,
-            }
-            for h in ranked
-        ]
+                "rated": r is not None,
+            })
+        horse_list.sort(key=lambda x: x["score"], reverse=True)
 
     back_url = ""
     if back_date:

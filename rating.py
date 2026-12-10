@@ -76,6 +76,15 @@ DEFAULT_SETTINGS = [
     ("margin_coef", "着差の補正(1600m換算で1秒あたりの点)", "param", 5, "",
      "勝った馬は2着との差だけ足し、負けた馬は1着との差だけ引く。結果を取り込んだレースだけ(着差が分かる走り)"),
     ("margin_clip", "着差の補正の上限(±点)", "param", 5, "", "大差がついた1走で点が動きすぎないようにする"),
+    ("level_coef", "相手関係の補正(好走率が平均より10%高いごとの点)", "param", 2, "",
+     "過去走のレースに一緒に出ていた馬が、その後の次走でどれだけ好走したか(3着以内、勝ちは1.5回分、"
+     "上のクラスでの好走は1クラスごとに1.5倍)で、その走りの内容点を上げ下げする。平均はクラス別。"
+     "今回のレースより前の結果だけを数える"),
+    ("level_clip", "相手関係の補正の上限(±点)", "param", 5, "", ""),
+    ("beaten_coef", "負かした相手の補正(ふつうより1回多く好走するごとの点)", "param", 0.7, "",
+     "過去走で自分より後ろだった馬が、次走で好走した数(勝ちは1.5回分、上のクラスは重く)が、"
+     "「負かした頭数 × クラスの平均」よりどれだけ多いか"),
+    ("beaten_clip", "負かした相手の補正の上限(±点)", "param", 3, "", ""),
     ("jockey_min_rate", "上位騎手の最低ライン(芝・ダート別の3着内率 %)", "param", 30, "",
      "上位騎手のリストの騎手でも、今回の芝・ダートでの3着内率がこれ未満なら上位騎手にしない(30騎乗以上の騎手だけ判定)"),
     ("going_turf_yaya", "芝・稍重のとき基準タイムに足す秒(1000mあたり)", "param", 0.3, "", ""),
@@ -436,6 +445,22 @@ def run_performance(run: dict, standard_table: dict, horse_age_now: int | None,
     m_pts, m_how = margin_adjust(run, s)
     pts += m_pts
     how += m_how
+
+    # 相手関係(一緒に走った馬のその後の成績)
+    lv = run.get("level")
+    if lv:
+        from race_level import level_points
+        l_pts = level_points(lv, s)
+        if l_pts:
+            pts += l_pts
+            up = f"・上のクラスで勝ち{lv['up_wins']}頭" if lv.get("up_wins") else ""
+            how += f" ／ 相手関係: 次走{lv['n']}頭で好走{lv['good']:g}回分{up}({l_pts:+.1f})"
+        from race_level import beaten_points
+        b_pts = beaten_points(lv, s)
+        if b_pts:
+            pts += b_pts
+            how += (f" ／ 負かした相手: {lv['beaten_n']}頭が次走で好走{lv['beaten_good']:g}回分"
+                    f"(ふつう{lv['beaten_expect']:g})({b_pts:+.1f})")
 
     # 人気と着順の差
     loss = big_loss_status(run, s)

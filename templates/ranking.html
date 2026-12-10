@@ -7,7 +7,7 @@
 <p class="page-nav"><a href="{{ back_url }}">この日のレース一覧に戻る</a></p>
 {% endif %}
 <table>
-    <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア</th><th>オッズ</th><th></th></tr>
+    <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th><th></th></tr>
     {% for horse in horses %}
     <tr class="{% if loop.index == 1 %}rank-1{% endif %}">
         <td>{{ loop.index }}</td>
@@ -28,6 +28,7 @@
 </table>
 
 <p class="page-nav">
+    <a href="/rating/race/{{ race_id }}">レーティングの詳しい内訳を見る</a>
     <a href="/horses/export/{{ race_id }}">CSVエクスポート</a>
     <button class="theme-toggle" onclick="openImportModal()" type="button">CSVインポート</button>
     <a href="/horses/paste-import/{{ race_id }}">出馬表から取り込み</a>
