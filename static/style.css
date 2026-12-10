@@ -927,3 +927,12 @@ form input[type="checkbox"], form input[type="radio"] {
 .pm-ten { background: #fff3e0; color: #e65100; }
 .pm-makuri { background: #e8f5e9; color: #2e7d32; }
 .pm-agari { background: #e3f2fd; color: #1565c0; }
+
+/* ===== コースの基本データ ===== */
+.course-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.3rem 0 0.6rem; }
+.course-chip { font-size: 0.85rem; font-weight: 700; border-radius: 999px; padding: 0.1rem 0.7rem; background: #eef2ee; color: #2f4f3a; border: 1px solid #cfdccf; }
+.chip-steep { background: #fff3e0; color: #e65100; border-color: #ffcc80; }
+.chip-turf { background: #e8f5e9; color: #1b5e20; border-color: #a5d6a7; }
+.course-master td { white-space: nowrap; }
+.chip-cell { white-space: normal; min-width: 9rem; }
+.small-chip { font-size: 0.75rem; padding: 0 0.5rem; margin: 0.1rem 0.15rem 0.1rem 0; display: inline-block; }

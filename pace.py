@@ -70,11 +70,18 @@ def load_pace_table(session) -> dict:
     return app_cache.get("pace_table", lambda: _build_pace_table(session))
 
 
-def _build_pace_table(session) -> dict:
+def load_run_rows(session) -> list:
+    """走りの記録の全件(展開の指数・騎手・相手関係で使う列だけ)。重いので1回だけ読んで使い回す。
+    (date, venue, class_text, surface, distance, going, time_seconds, final_3f, horse_name, finish, jockey)"""
     from rating_models import RunRecord
-    rows = session.exec(select(RunRecord.date, RunRecord.venue, RunRecord.class_text, RunRecord.surface,
-                               RunRecord.distance, RunRecord.going, RunRecord.time_seconds,
-                               RunRecord.final_3f)).all()
+    return app_cache.get("rr_rows", lambda: session.exec(select(
+        RunRecord.date, RunRecord.venue, RunRecord.class_text, RunRecord.surface, RunRecord.distance,
+        RunRecord.going, RunRecord.time_seconds, RunRecord.final_3f, RunRecord.horse_name,
+        RunRecord.finish, RunRecord.jockey)).all())
+
+
+def _build_pace_table(session) -> dict:
+    rows = [r[:8] for r in load_run_rows(session)]
     groups: dict[tuple, dict] = {}
     races: dict[tuple, list] = {}
     for date, venue, cls, surface, dist, going, sec, f3 in rows:
@@ -250,8 +257,7 @@ def _build_jockey_table(session) -> dict:
     import unicodedata
     from rating_models import RunRecord
     stats: dict[tuple, list] = {}
-    rows = session.exec(select(RunRecord.venue, RunRecord.class_text, RunRecord.surface,
-                               RunRecord.finish, RunRecord.jockey)).all()
+    rows = [(r[1], r[2], r[3], r[9], r[10]) for r in load_run_rows(session)]
     for venue, cls, surface, finish, jockey in rows:
         if venue not in JRA_VENUES or "障害" in (cls or "") or surface not in ("芝", "ダート"):
             continue

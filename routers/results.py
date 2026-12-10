@@ -58,23 +58,124 @@ def add_result(
     return RedirectResponse(url="/results/input", status_code=303)
 
 @router.get("/results/stats")
-def results_stats(request: Request):
+def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: int = -1):
+    """的中率: AIの予想(1位・買い方どおりの単勝・馬連)が、条件ごとにどれくらい当たっているか。
+    src=fixed … 予想を固定したレース(あとで設定を変えても変わらない) / src=me … 自分の買い目。"""
+    from rating_models import Payout, RaceInfo, MyBet
+    from snapshot import load_snapshots
+    from rating import class_key
     with Session(engine, expire_on_commit=False) as session:
-        results = session.exec(select(RaceResult)).all()
+        bets = load_bets(session)
+        snaps = load_snapshots(session)
+        races = {r.id: r for r in session.exec(select(Race)).all()}
+        conds = {ri.race_id: ri.condition for ri in session.exec(select(RaceInfo)).all()}
+        pays: dict[int, dict] = {}
+        for p in session.exec(select(Payout).where(Payout.kind.in_(["単勝", "複勝", "馬連"]))).all():
+            pays.setdefault(p.race_id, {})[(p.kind, p.combo)] = p.amount
+        mine = load_my_bets(session, list(pays)) if src == "me" else {}
 
-    total = len(results)
-    umaren_hits = sum(1 for r in results if r.hit_umaren)
-    umatan_hits = sum(1 for r in results if r.hit_umatan)
-    sanrenpuku_hits = sum(1 for r in results if r.hit_sanrenpuku)
+        # 全期間の回収率: AI(予想を固定) / AI(今の設定。重いので「計算する」を押したとき) / 自分
+        import app_cache
+        from routers.rating import ensure_settings, load_standard_table, load_verdicts, unrated_race_ids
+        fixed_all = fixed_settlements(session, bets)
+        if full:
+            no_rating = unrated_race_ids(session)
+            ai_full = ai_settlements(session, bets, ensure_settings(session), load_standard_table(session),
+                                     load_verdicts(session), no_rating)
+        else:
+            ai_full = app_cache.peek("ai_settle")
+        my_ids = list(session.exec(select(MyBet.race_id).distinct()).all())
+        my_all = my_settlements(session, my_ids)
+        skip = unrated_race_ids(session)      # 新馬・障害はレーティングを出さないので記録できない
+        n_unfrozen = len([r for r in pays if r not in snaps and r not in skip])
+    venue_names = ["札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉"]
+    total_rows = []
+    for label, keep in [("全期間", lambda v: True)] + [(v, (lambda vv: lambda v: v == vv)(v)) for v in venue_names]:
+        t_fix, t_ai, t_me = _new_total(), _new_total(), _new_total()
+        for src_all, tot in ((fixed_all, t_fix), (ai_full or {}, t_ai), (my_all, t_me)):
+            for rid, res in src_all.items():
+                if rid in races and keep(races[rid].venue):
+                    _add_total(tot, res)
+        if label == "全期間" or t_fix["races"] or t_ai["races"] or t_me["races"]:
+            total_rows.append({"label": label, "fixed": _finish_total(t_fix),
+                               "ai": _finish_total(t_ai) if ai_full is not None else None, "me": _finish_total(t_me)})
+    vs_fix, vs_ai, vs_me = _new_total(), _new_total(), _new_total()
+    for rid, res in my_all.items():
+        _add_total(vs_me, res)
+        if rid in fixed_all:
+            _add_total(vs_fix, fixed_all[rid])
+        if ai_full and rid in ai_full:
+            _add_total(vs_ai, ai_full[rid])
+    vs_row = {"label": "自分が買ったレースだけ", "fixed": _finish_total(vs_fix),
+              "ai": _finish_total(vs_ai) if ai_full is not None else None, "me": _finish_total(vs_me)}
 
-    def rate(hits: int) -> float:
-        return round(hits / total * 100, 1) if total > 0 else 0.0
+    CLASS_NAME = {"shinba": "新馬", "misho": "未勝利", "1win": "1勝クラス", "2win": "2勝クラス", "3win": "3勝クラス",
+                  "open": "オープン", "listed": "オープン", "g3": "重賞", "g2": "重賞", "g1": "重賞"}
 
+    def dist_band(d):
+        return "〜1400m" if d <= 1400 else ("1500〜1800m" if d <= 1800 else ("1900〜2200m" if d <= 2200 else "2300m〜"))
+
+    def new_row():
+        return {"races": 0, "top1_win": 0, "top1_in3": 0,
+                "kinds": {k: {"races": 0, "hits": 0, "invest": 0, "return": 0} for k in ("単勝", "馬連")}}
+
+    groups = {"全体": {}, "競馬場": {}, "芝・ダート": {}, "距離": {}, "クラス": {}}
+    for rid, pay in pays.items():
+        race = races.get(rid)
+        if not race:
+            continue
+        if src == "me":
+            tickets = my_tickets(mine.get(rid, []))
+            ranking = None
+        else:
+            if rid not in snaps:
+                continue
+            ranking = snaps[rid]
+            tickets = ai_tickets({h["rank"]: h for h in ranking}, bets)
+        if not tickets:
+            continue
+        res = settle(tickets, pay)
+        winner = next((c for (k, c) in pay if k == "単勝"), None)
+        places = {c for (k, c) in pay if k == "複勝"}
+        cls = CLASS_NAME.get(class_key(conds.get(rid) or race.race_name), "その他")
+        keys = {"全体": "全体", "競馬場": race.venue, "芝・ダート": "ダート" if race.surface.startswith("ダ") else "芝",
+                "距離": dist_band(race.distance or 0), "クラス": cls}
+        for g, key in keys.items():
+            row = groups[g].setdefault(key, new_row())
+            row["races"] += 1
+            if ranking:
+                top = str(ranking[0]["umaban"])
+                row["top1_win"] += 1 if top == winner else 0
+                row["top1_in3"] += 1 if top in places else 0
+            for kind, k in res["kinds"].items():
+                if kind not in row["kinds"]:
+                    continue
+                kk = row["kinds"][kind]
+                kk["races"] += 1
+                kk["hits"] += 1 if k["hit"] else 0
+                kk["invest"] += k["invest"]
+                kk["return"] += k["return"]
+
+    def finish(row):
+        n = row["races"]
+        row["top1_win_rate"] = round(row["top1_win"] * 100 / n, 1) if n else None
+        row["top1_in3_rate"] = round(row["top1_in3"] * 100 / n, 1) if n else None
+        for kk in row["kinds"].values():
+            kk["hit_rate"] = round(kk["hits"] * 100 / kk["races"], 1) if kk["races"] else None
+            kk["rate"] = round(kk["return"] * 100 / kk["invest"]) if kk["invest"] else None
+        return row
+
+    order = {"競馬場": ["札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉"],
+             "芝・ダート": ["芝", "ダート"], "距離": ["〜1400m", "1500〜1800m", "1900〜2200m", "2300m〜"],
+             "クラス": ["新馬", "未勝利", "1勝クラス", "2勝クラス", "3勝クラス", "オープン", "重賞", "その他"]}
+    tables = []
+    for g, rows in groups.items():
+        keys = [k for k in order.get(g, list(rows)) if k in rows]
+        tables.append({"name": g, "rows": [(k, finish(rows[k])) for k in keys]})
     return templates.TemplateResponse("stats.html", {
-        "request": request, "total": total,
-        "umaren_hits": umaren_hits, "umaren_rate": rate(umaren_hits),
-        "umatan_hits": umatan_hits, "umatan_rate": rate(umatan_hits),
-        "sanrenpuku_hits": sanrenpuku_hits, "sanrenpuku_rate": rate(sanrenpuku_hits),
+        "request": request, "tables": tables, "src": src, "n_unfrozen": n_unfrozen,
+        "total_rows": total_rows, "vs_row": vs_row, "frozen": frozen,
+        "bets": {k: numbers_text(v) for k, v in bets.items()},
     })
 
 @router.get("/search")
@@ -156,16 +257,17 @@ def _finish_total(total: dict) -> dict:
     return total
 
 
-def ai_settlements(session, bets, s, table, verdicts, no_rating) -> dict:
-    """払戻金の入っている全レースの、AIの買い目の精算結果 {race_id: settle}。
-    全レースのレーティングを計算するので重い。結果はしばらくキャッシュする
-    (取り込み・設定の変更・買い方の変更をしたら読み直す)。"""
+def ai_settlements(session, bets, s, table, verdicts, no_rating, race_ids=None) -> dict:
+    """払戻金の入っているレースの、今の設定でのAIの買い目の精算結果 {race_id: settle}。
+    race_ids を渡せばそのレースだけ(軽い)。渡さなければ全レース(重いので、結果はしばらくキャッシュする)。"""
     import app_cache
     from rating_models import Payout
     from routers.rating import rate_race, RaceData
 
-    def load():
+    def load(only=None):
         pay_ids = set(session.exec(select(Payout.race_id).distinct()).all()) - set(no_rating)
+        if only is not None:
+            pay_ids &= set(only)
         if not pay_ids:
             return {}
         races = session.exec(select(Race).where(Race.id.in_(list(pay_ids)))).all()
@@ -179,6 +281,8 @@ def ai_settlements(session, bets, s, table, verdicts, no_rating) -> dict:
             if tickets and race.id in payouts:
                 out[race.id] = settle(tickets, payouts[race.id])
         return out
+    if race_ids is not None:
+        return load(race_ids)
     return app_cache.get("ai_settle", load)
 
 
@@ -325,38 +429,25 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
             })
 
         # ---- 回収率のまとめ(この日のこの場 / この日の全場 / この場の全期間 / 全期間) ----
-        ai_all = ai_settlements(session, bets, s, table, verdicts, no_rating)
+        # 回収率はその日の分だけ(全期間・場ごとの全期間は「的中率」の画面)
+        day_ids = [r.id for r in races_all if r.date == date]
+        ai_all = ai_settlements(session, bets, s, table, verdicts, no_rating, race_ids=day_ids)
         fixed_all = fixed_settlements(session, bets)
-        all_pay_ids = list(ai_all.keys()) + [rid for rid in session.exec(select(MyBet.race_id).distinct()).all()]
-        my_all = my_settlements(session, list(set(all_pay_ids)))
+        my_all = my_settlements(session, day_ids)
         meta = {r.id: (r.date, r.venue) for r in races_all}
         scopes = [
             ("この日の" + venue, lambda d, v: d == date and v == venue),
             ("この日の全場", lambda d, v: d == date),
-            (venue + "の全期間", lambda d, v: v == venue),
-            ("全期間", lambda d, v: True),
         ]
         summary = []
         for label, keep in scopes:
             t_ai, t_me, t_fix = _new_total(), _new_total(), _new_total()
-            for rid, res in ai_all.items():
-                if rid in meta and keep(*meta[rid]):
-                    _add_total(t_ai, res)
-            for rid, res in fixed_all.items():
-                if rid in meta and keep(*meta[rid]):
-                    _add_total(t_fix, res)
-            for rid, res in my_all.items():
-                if rid in meta and keep(*meta[rid]):
-                    _add_total(t_me, res)
-            summary.append({"label": label, "fixed": _finish_total(t_fix), "ai": _finish_total(t_ai), "me": _finish_total(t_me)})
-        # 自分が買ったレースだけで、AIと比べる(全期間)
-        vs_all_ai, vs_all_me, vs_all_fixed = _new_total(), _new_total(), _new_total()
-        for rid, res in my_all.items():
-            if rid in ai_all:
-                _add_total(vs_all_ai, ai_all[rid])
-                _add_total(vs_all_me, res)
-            if rid in fixed_all:
-                _add_total(vs_all_fixed, fixed_all[rid])
+            for src_all, tot in ((ai_all, t_ai), (fixed_all, t_fix), (my_all, t_me)):
+                for rid, res in src_all.items():
+                    if rid in meta and keep(*meta[rid]):
+                        _add_total(tot, res)
+            summary.append({"label": label, "fixed": _finish_total(t_fix), "ai": _finish_total(t_ai),
+                            "me": _finish_total(t_me)})
 
     if hit:
         rows = [r for r in rows if (r["ai"] and r["ai"]["hit"]) or any(k["hit"] for k in (r["ai"] or {"kinds": {}})["kinds"].values())
@@ -369,10 +460,20 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         "bets": {k: numbers_text(v) for k, v in bets.items()}, "pairs": pairs,
         "ai_total": _finish_total(ai_total), "my_total": _finish_total(my_total),
         "vs_ai": _finish_total(vs_ai), "vs_me": _finish_total(vs_me),
-        "summary": summary, "vs_all_ai": _finish_total(vs_all_ai), "vs_all_me": _finish_total(vs_all_me),
-        "vs_all_fixed": _finish_total(vs_all_fixed), "has_fixed": bool(fixed_all),
+        "summary": summary,
         "has_payouts": any(r["has_payout"] for r in rows),
     })
+
+@router.post("/results/freeze-all")
+def results_freeze_all():
+    """結果のあるレースのうち、まだ予想を記録していないレースを、今の設定でまとめて記録する。
+    (この機能を入れる前のレースも、「AI(予想を固定)」で全期間の回収率を出せるようにするため)"""
+    from snapshot import make_snapshots
+    with Session(engine, expire_on_commit=False) as session:
+        ids = list(set(session.exec(select(ActualResult.race_id).distinct()).all()))
+        n = make_snapshots(session, ids)
+    return RedirectResponse(f"/results/stats?frozen={n}", status_code=303)
+
 
 @router.get("/results/paste/{race_id}")
 def result_paste_page(request: Request, race_id: int):

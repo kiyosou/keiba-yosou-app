@@ -1,13 +1,86 @@
 {% extends "base.html" %}
-{% block title %}的中率集計{% endblock %}
+{% block title %}的中率{% endblock %}
 {% block content %}
-<h1>的中率集計</h1>
-<p>集計レース数: {{ total }}件</p>
-<table>
-    <tr><th>券種</th><th>的中数</th><th>的中率</th></tr>
-    <tr><td>馬連</td><td>{{ umaren_hits }}</td><td>{{ umaren_rate }}%</td></tr>
-    <tr><td>馬単</td><td>{{ umatan_hits }}</td><td>{{ umatan_rate }}%</td></tr>
-    <tr><td>3連複</td><td>{{ sanrenpuku_hits }}</td><td>{{ sanrenpuku_rate }}%</td></tr>
+<h1>的中率</h1>
+
+<div class="venue-tabs">
+    <a href="/results/stats?src=fixed" class="{% if src != 'me' %}current{% endif %}">AI(予想を固定)</a>
+    <a href="/results/stats?src=me" class="{% if src == 'me' %}current{% endif %}">自分</a>
+</div>
+
+{% macro cell(t, link=false) -%}
+{% if t is none and not link %}<span class="muted-text">-</span>
+{% elif t is none %}<a class="btn-link small" href="/results/stats?src={{ src }}&full=1" onclick="this.textContent='計算しています…'">計算する</a>
+{% elif t.races %}
+<strong class="rec-rate {{ 'stat-hit' if t['return'] >= t.invest else '' }}">{{ t.rate }}</strong>
+<span class="rec-sub">{{ "{:,}".format(t.invest) }}円 → {{ "{:,}".format(t["return"]) }}円 ・ {{ t.hit_races }}/{{ t.races }}R的中</span>
+{% else %}<span class="muted-text">-</span>{% endif %}
+{%- endmacro %}
+
+<div class="card rec-card">
+    <h2>回収率(全期間)</h2>
+    <div class="wide-table">
+    <table class="rec-table">
+        <thead><tr><th></th><th>AI<br><span class="th-sub">(予想を固定)</span></th><th>AI<br><span class="th-sub">(今の設定)</span></th><th>自分</th></tr></thead>
+        <tbody>
+        {% for row in total_rows %}
+            <tr class="{{ 'rec-main' if loop.first }}"><td>{{ row.label }}</td><td>{{ cell(row.fixed) }}</td><td>{{ cell(row.ai, loop.first) }}</td><td>{{ cell(row.me) }}</td></tr>
+        {% endfor %}
+        {% if vs_row.me.races %}
+            <tr class="rec-vs"><td>{{ vs_row.label }}</td><td>{{ cell(vs_row.fixed) }}</td><td>{{ cell(vs_row.ai) }}</td><td>{{ cell(vs_row.me) }}</td></tr>
+        {% endif %}
+        </tbody>
+    </table>
+    </div>
+    <p class="muted-text">「予想を固定」は記録したときの順位のまま(あとで設定を変えても変わらない)。「今の設定」は全レースを計算し直すので、「計算する」を押したときだけ出します。</p>
+    {% if frozen >= 0 %}<p class="stat-hit">{{ frozen }}レースの予想を記録しました。</p>{% endif %}
+    {% if n_unfrozen > 0 %}
+    <form action="/results/freeze-all" method="post" onsubmit="this.querySelector('button').textContent='記録しています…(1分ほど)'; return confirm('予想が記録されていない{{ n_unfrozen }}レースを、今の設定の順位で記録しますか？(あとで設定を変えても変わらなくなります)');">
+        <button type="submit">予想が記録されていない{{ n_unfrozen }}レースを、今の設定で固定する</button>
+    </form>
+    {% endif %}
+</div>
+
+<h2>条件ごとの的中率</h2>
+{% if src != 'me' %}
+<p class="muted-text">買い方: 単勝 {{ bets.win }}位 ／ 馬連 {{ bets.umaren_a }}位 ― {{ bets.umaren_b }}位(1点100円)。予想を固定したレースだけで数えます。
+</p>
+{% endif %}
+
+{% macro pct(v) -%}{{ "%.1f"|format(v) ~ "%" if v is not none else "-" }}{%- endmacro %}
+{% macro rate(v) -%}{% if v is not none %}<strong class="{{ 'stat-hit' if v >= 100 }}">{{ v }}%</strong>{% else %}-{% endif %}{%- endmacro %}
+
+{% for t in tables %}
+{% if t.rows %}
+<h3>{{ t.name }}</h3>
+<div class="wide-table">
+<table class="stats-table">
+    <thead>
+        <tr><th rowspan="2"></th><th rowspan="2">レース</th>
+            {% if src != 'me' %}<th colspan="2">レーティング1位</th>{% endif %}
+            <th colspan="2">単勝</th><th colspan="2">馬連</th></tr>
+        <tr>{% if src != 'me' %}<th>勝率</th><th>3着内率</th>{% endif %}
+            <th>的中率</th><th>回収率</th><th>的中率</th><th>回収率</th></tr>
+    </thead>
+    <tbody>
+    {% for name, r in t.rows %}
+        <tr>
+            <td>{{ name }}</td>
+            <td class="num-cell">{{ r.races }}</td>
+            {% if src != 'me' %}<td class="num-cell">{{ pct(r.top1_win_rate) }}</td><td class="num-cell">{{ pct(r.top1_in3_rate) }}</td>{% endif %}
+            {% for k in ("単勝", "馬連") %}{% set kk = r.kinds[k] %}
+            <td class="num-cell">{{ pct(kk.hit_rate) }}<span class="course-n">{{ kk.hits }}/{{ kk.races }}</span></td>
+            <td class="num-cell">{{ rate(kk.rate) }}</td>
+            {% endfor %}
+        </tr>
+    {% endfor %}
+    </tbody>
 </table>
+</div>
+{% endif %}
+{% else %}
+<p class="empty-message">まだ数えられるレースがありません。</p>
+{% endfor %}
+
 <p class="page-nav"><a href="/results/list">結果一覧を見る</a></p>
 {% endblock %}

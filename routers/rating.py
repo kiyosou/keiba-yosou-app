@@ -50,6 +50,14 @@ def _ensure_settings_db(session) -> dict:
                 row.value = new
                 session.add(row)
                 added = True
+    if rows and "margin_v2" not in rows:
+        # 着差の補正を強くした: 前の初期値(1秒5点・上限5点)のままなら、新しい初期値(1秒10点・上限20点)にする
+        mc, mx = rows.get("margin_coef"), rows.get("margin_clip")
+        if mc and mx and float(mc.value) == 5 and float(mx.value) == 5:
+            mc.value, mx.value = 10, 20
+            session.add(mc)
+            session.add(mx)
+            added = True
     if rows and "jockey_rules_v2" not in rows:
         # 騎手のルールを重ならない形に変えた: 前は「上位騎手が騎乗」+「乗り替わりで上位騎手に」の両方が付いていたので、
         # 乗り替わりの点に、上位騎手の点を足しておく(合計が前と同じになるように)
@@ -419,8 +427,12 @@ def rating_race(request: Request, race_id: int):
         my_list = my_tickets(load_my_bets(session, [race.id]).get(race.id, []))
         ai_result = settle(ai_list, pay) if ai_list else None
         my_result = settle(my_list, pay) if my_list else None
+    import course_master as CM
+    with Session(engine) as session:
+        rc = session.exec(select(RaceCourse).where(RaceCourse.race_id == race.id)).first()
+    course = CM.course_info(race.venue, race.surface, race.distance, rc.inout if rc else "")
     return templates.TemplateResponse("rating_race.html", {
-        "request": request, "race": race, "condition": info.condition if info else "",
+        "request": request, "race": race, "condition": info.condition if info else "", "course": course,
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
         "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,
         "prev_race": prev_race, "next_race": next_race, "other_venues": other_venues,

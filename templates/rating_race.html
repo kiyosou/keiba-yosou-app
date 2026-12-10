@@ -4,6 +4,7 @@
 {% from "uma.html" import uma %}
 <h1>{{ race.date }} {{ race.venue }}{{ race.race_number }}R {{ race.race_name }}</h1>
 <p class="muted-text">{{ condition }} ／ {{ race.surface }}{{ race.distance }}m ／ 馬場: {{ race.track_condition or "未設定" }}{% if odds_time %} ／ オッズ {{ odds_time }} 取り込み{% endif %}</p>
+{% if course.chips %}<p class="course-chips">{% for c in course.chips %}<span class="course-chip {{ 'chip-steep' if c == '急坂' else ('chip-turf' if c == '芝スタート' else '') }}">{{ c }}</span>{% endfor %}</p>{% endif %}
 
 <div class="race-step">
     {% if prev_race %}<a class="race-step-btn" href="/rating/race/{{ prev_race.id }}">← {{ prev_race.venue }}{{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}

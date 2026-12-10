@@ -6,6 +6,7 @@
 """
 import re
 
+import course_master as CM
 from fastapi import APIRouter, Request
 from sqlmodel import Session, select
 
@@ -93,7 +94,16 @@ def course_page(request: Request, venue: str = ""):
                     mark = "bad"
             cells.append({"name": name, "rate": r, "runs": cell["runs"], "mark": mark,
                           "few": cell["runs"] < MIN_RUNS})
-        rows.append({"surface": surface, "dist": dist, "n_races": len(c["races"]), "base": base, "cells": cells})
+        if dist == "全体":
+            v = CM.VENUES.get(venue, {})
+            chips = [f"{v['turn']}回り", v["slope"]] if v else []
+        else:
+            info = CM.course_info(venue, surface, dist)
+            chips = [c for c in info["chips"] if not c.endswith("回り") or c in ("内回り", "外回り")
+                     ] if info["chips"] else []
+            chips = [c for c in chips if c not in ("急坂", "坂あり", "平坦")]
+        rows.append({"surface": surface, "dist": dist, "n_races": len(c["races"]), "base": base, "cells": cells,
+                     "chips": chips})
     return templates.TemplateResponse("course.html", {
         "request": request, "venues": venues, "venue": venue, "rows": rows,
         "heads": [g for g, _ in WAKU_GROUPS] + STYLES,

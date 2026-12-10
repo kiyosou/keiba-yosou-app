@@ -73,9 +73,12 @@ DEFAULT_SETTINGS = [
     ("big_loss_pop", "自動で減点する人気(この人気より下の大敗)", "param", 6, "",
      "6なら6番人気以下の大敗を自動で減点。それより上の人気の大敗は「要確認」にする"),
     ("big_loss_penalty", "大敗(力負け)の走りの減点", "param", -15, "", "時計のプラスも付けない"),
-    ("margin_coef", "着差の補正(1600m換算で1秒あたりの点)", "param", 5, "",
-     "勝った馬は2着との差だけ足し、負けた馬は1着との差だけ引く。結果を取り込んだレースだけ(着差が分かる走り)"),
-    ("margin_clip", "着差の補正の上限(±点)", "param", 5, "", "大差がついた1走で点が動きすぎないようにする"),
+    ("margin_coef", "着差の補正(1600m換算で1秒あたりの点)", "param", 10, "",
+     "1着との差(勝った馬は2着との差)で内容点を上げ下げする。1200mなら1600/1200倍、2400mなら1600/2400倍"),
+    ("margin_knee", "着差の補正を半分にする境目(1600m換算の秒)", "param", 1.0, "",
+     "この秒数より大きく負けた分は、1秒あたりの点を半分にする(大敗は最後に流していることも多いので)"),
+    ("margin_clip", "着差の補正の上限(±点)", "param", 20, "", "大差がついた1走で点が動きすぎないようにする"),
+    ("margin_v2", "(内部用: 着差の補正を強くした印)", "meta", 1, "", ""),
     ("level_coef", "相手関係の補正(好走率が平均より10%高いごとの点)", "param", 2, "",
      "過去走のレースに一緒に出ていた馬が、その後の次走でどれだけ好走したか(3着以内、勝ちは1.5回分、"
      "上のクラスでの好走は1クラスごとに1.5倍)で、その走りの内容点を上げ下げする。平均はクラス別。"
@@ -122,7 +125,7 @@ DEFAULT_SETTINGS = [
     ("same_turn_good", "回り適性(今回と同じ回りでの好走)", "rule", 2, "", "段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1) × この点。右回り: 札幌・函館・福島・中山・京都・阪神・小倉 / 左回り: 東京・新潟・中京"),
     ("first_turn", "今回の回り(右/左)を初めて走る", "rule", -2, "", "JRAの平地を2走以上している馬だけ"),
     ("turn_biased", "3着以内が反対の回りに集中している", "rule", -2, "", "3着以内が2回以上あって、全部が今回と反対の回り"),
-    ("flat_to_slope", "今回は急坂のコースで、3着以内が平坦コースだけ", "rule", -2, "", "急坂: 中山・阪神・中京・東京 / 平坦: それ以外"),
+    ("flat_to_slope", "今回は急坂のコースで、3着以内が急坂以外だけ", "rule", -2, "", "急坂: 中山・阪神・中京(コースの基本データより)"),
     ("local_only", "今回メイン4場で、ローカルでしか走れていない", "rule", -2, "",
      "直近の走りでメイン4場(東京・中山・阪神・京都)の3着以内が無く、走りの半分以上がローカル"),
     ("inner_turn_front", "内回りのレースで、前に行く馬", "rule", 1, "", "前に行く度合い(0〜1) × この点"),
@@ -132,9 +135,13 @@ DEFAULT_SETTINGS = [
      "コースは「競馬場+芝/ダ+距離」をカンマ区切り。Claudeの案なので、違うと思ったら直してください"),
     ("long_start_closer", "スタートが100m延びたコースで、後ろから行く馬", "rule", 2,
      "中京ダ1900,中京芝2200,阪神芝2200,阪神芝2600", "長い方の距離のコース。差し・追込が決まりやすい"),
-    ("turf_start_outer", "芝スタートのダートで、外枠(7〜8枠)", "rule", 2,
-     "福島ダ1150,新潟ダ1200,中山ダ1200,中京ダ1400,京都ダ1400,阪神ダ1400,東京ダ1600,阪神ダ2000",
-     "外枠の方が芝を長く走れて、スタートで前に行きやすい"),
+    ("turf_start_outer", "芝スタートのダートで、外枠(7〜8枠)", "rule", 2, "",
+     "芝スタートのコースはコースの基本データから自動(東京ダ1600・中山ダ1200・京都ダ1400・阪神ダ1400と2000・"
+     "中京ダ1400・新潟ダ1200・福島ダ1150)。外枠の方が芝を長く走れて、スタートで前に行きやすい"),
+    ("short_straight_front", "直線が短いコース(300m未満)で、前に行く馬", "rule", 0, "",
+     "札幌・函館・福島・小倉など。前に行く度合い(0〜1) × この点"),
+    ("long_straight_closer", "直線が長いコース(450m以上)で、末脚上位", "rule", 0, "",
+     "東京・新潟外回り・阪神外回り。末脚の印(最大5頭)が付いた馬"),
     # --- 当日のトラックバイアス(その日の結果から自動で計算、または自分で設定) ---
     ("today_front", "今日の馬場(前・後ろ)", "rule", 3, "",
      "前有利なら逃げ・先行が「強さ(-1〜+1)×この点」上がり、差し・追込が同じだけ下がる。差し有利の日は逆"),
@@ -374,12 +381,17 @@ def going_adjust_seconds(surface: str, going: str, distance: int, s: dict) -> fl
 
 def margin_adjust(run: dict, s: dict) -> tuple[float, str]:
     """着差の補正。margin = 自分のタイム - 1着のタイム(秒)。勝った馬は「- 2着との差」(マイナス)。
-    1600m換算で1秒あたり margin_coef 点。着差が分からない走り(出走表の過去走だけ)は0。"""
+    1600m換算で1秒あたり margin_coef 点(margin_knee 秒より大きく負けた分は半分)。上限 ±margin_clip。
+    着差が分からない走り(出走表の過去走だけ)は0。"""
     m = run.get("margin")
     if m is None or "margin_coef" not in s or not s["margin_coef"]["enabled"]:
         return 0.0, ""
     dist = run.get("distance") or 1600
-    pts = -s["margin_coef"]["value"] * m * 1600 / dist
+    m16 = m * 1600 / dist                                   # 1600m換算の秒
+    knee = s["margin_knee"]["value"] if "margin_knee" in s else 99
+    if m16 > knee:
+        m16 = knee + (m16 - knee) / 2                       # 境目より大きく負けた分は半分
+    pts = -s["margin_coef"]["value"] * m16
     clip = s["margin_clip"]["value"]
     pts = round(max(-clip, min(clip, pts)), 1)
     if m < 0:
@@ -672,7 +684,8 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
             x["first_turn"] = 1.0
         if len(good) >= 2 and all(turn_of(r.get("venue", "")) not in ("", turn) for r in good):
             x["turn_biased"] = 1.0
-    if venue in SLOPE_VENUES and good and all(r.get("venue") not in SLOPE_VENUES for r in good):
+    import course_master as CM
+    if CM.is_steep(venue) and good and all(not CM.is_steep(r.get("venue", "")) for r in good):
         x["flat_to_slope"] = 1.0
     if venue in MAIN_VENUES and flat:
         recent = flat[:len(recent_weights(s))]
@@ -680,15 +693,21 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
         n_local = sum(1 for r in recent if r.get("venue") not in MAIN_VENUES)
         if not main_good and n_local * 2 >= len(recent):
             x["local_only"] = 1.0
-    inout = race.get("inout", "")
-    if inout == "内" and front:
+    info = CM.course_info(venue, race.get("surface", ""), race.get("distance"), race.get("inout", ""))
+    if info["inout"] == "内" and front:
         x["inner_turn_front"] = front
-    if inout == "外" and back:
+    if info["inout"] == "外" and back:
         x["outer_turn_closer"] = back
+    if info["straight"] and info["straight"] < CM.SHORT_STRAIGHT and front:
+        x["short_straight_front"] = front
+    if info["straight"] and info["straight"] >= CM.LONG_STRAIGHT:
+        mark = (race.get("pace") or {}).get("marks", {}).get(entry.get("name", ""), {})
+        if mark.get("agari_rank"):
+            x["long_straight_closer"] = 1.0
     waku = entry.get("waku") or 0
     if waku and waku <= 2 and _course_in(race, s["short_corner_inner"]["text"]):
         x["short_corner_inner"] = 1.0
-    if waku >= 7 and _course_in(race, s["turf_start_outer"]["text"]):
+    if waku >= 7 and (info["turf_start"] or _course_in(race, s["turf_start_outer"]["text"])):
         x["turf_start_outer"] = 1.0
     if back and _course_in(race, s["long_start_closer"]["text"]):
         x["long_start_closer"] = back

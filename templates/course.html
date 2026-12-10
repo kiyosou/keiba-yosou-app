@@ -14,13 +14,14 @@
 <div class="wide-table">
 <table class="course-table">
     <thead>
-        <tr><th>コース</th><th>レース</th><th>平均</th>
+        <tr><th>コース</th><th>コースの特徴</th><th>レース</th><th>平均</th>
             {% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr>
     </thead>
     <tbody>
     {% for r in rows %}
         <tr class="{{ 'course-total' if r.dist == '全体' }}">
             <td>{{ r.surface }}{{ r.dist }}{{ "m" if r.dist != "全体" }}</td>
+            <td class="chip-cell">{% for c in r.chips %}<span class="course-chip small-chip {{ 'chip-steep' if c == '急坂' else ('chip-turf' if c == '芝スタート' else '') }}">{{ c }}</span>{% endfor %}</td>
             <td class="num-cell">{{ r.n_races }}</td>
             <td class="num-cell">{{ "%.0f"|format(r.base) if r.base is not none else "-" }}</td>
             {% for c in r.cells %}

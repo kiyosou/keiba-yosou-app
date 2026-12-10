@@ -44,19 +44,16 @@
 {%- endmacro %}
 
 <div class="card rec-card">
-    <h2>回収率</h2>
+    <h2>回収率(この日)</h2>
     <table class="rec-table">
         <thead><tr><th></th><th>AI<br><span class="th-sub">(予想を固定)</span></th><th>AI<br><span class="th-sub">(今の設定)</span></th><th>自分</th></tr></thead>
         <tbody>
         {% for row in summary %}
             <tr class="{{ 'rec-main' if loop.first }}"><td>{{ row.label }}</td><td>{{ cell(row.fixed) }}</td><td>{{ cell(row.ai) }}</td><td>{{ cell(row.me) }}</td></tr>
         {% endfor %}
-        {% if vs_all_me.races %}
-            <tr class="rec-vs"><td>自分が買ったレースだけ(全期間)</td><td>{{ cell(vs_all_fixed) }}</td><td>{{ cell(vs_all_ai) }}</td><td>{{ cell(vs_all_me) }}</td></tr>
-        {% endif %}
         </tbody>
     </table>
-    <p class="muted-text">「予想を固定」は、結果を取り込んだときの順位をそのまま使います(あとで点数や学習を変えても変わりません)。買い方(単勝○位・馬連○位―○位)は今の設定で数えます。</p>
+    <p class="muted-text">全期間・競馬場ごとの回収率は <a href="/results/stats">的中率</a> の画面で見られます。</p>
 </div>
 
 {% if rows %}

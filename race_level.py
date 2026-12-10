@@ -73,9 +73,9 @@ def _build_index(session) -> dict:
     members: dict[tuple, list[tuple[str, int]]] = {}     # レース → [(馬名, 着順), ...]
     runs: dict[str, list[tuple[str, int, int]]] = {}       # 馬名 → [(日付, 着順, クラスの段), ...]
     rank_cache: dict[str, int] = {}
-    for date, venue, cls, surface, dist, name, fin in session.exec(select(
-            RunRecord.date, RunRecord.venue, RunRecord.class_text, RunRecord.surface,
-            RunRecord.distance, RunRecord.horse_name, RunRecord.finish)).all():
+    from pace import load_run_rows
+    for r in load_run_rows(session):
+        date, venue, cls, surface, dist, name, fin = r[0], r[1], r[2], r[3], r[4], r[8], r[9]
         if venue not in JRA_VENUES or "障害" in (cls or ""):
             continue
         f = _finish(fin)

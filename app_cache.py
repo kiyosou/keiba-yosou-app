@@ -24,6 +24,7 @@ TTL = {
     "pace_table": 3600,     # 展開の指数に使う、コースごとの前半・上がりの平均
     "jockey_table": 3600,   # 芝・ダート別の上位騎手
     "level_index": 3600,    # 相手関係(レースごとの出走馬と、各馬の走りの順番)
+    "rr_rows": 600,         # 走りの記録の全件(上の3つを作るときに1回だけ読む)
 }
 
 
@@ -38,6 +39,27 @@ def get(key: str, loader):
     with _lock:
         _store[key] = (now, value)
     return value
+
+
+# 取り込んだデータだけで決まる重い集計。設定の保存などでは捨てない(取り込みのときは全部捨てる)
+HEAVY = {"pace_table", "jockey_table", "level_index", "course_stats", "standard", "unrated", "rr_rows"}
+
+
+def peek(key: str):
+    """覚えていて古くなければ返す。無ければ None(読み直しはしない)。"""
+    with _lock:
+        hit = _store.get(key)
+        if hit and time.time() - hit[0] < TTL.get(key, 120):
+            return hit[1]
+    return None
+
+
+def clear_light():
+    """設定の保存などのあと: 重い集計(HEAVY)は残して、ほかを捨てる。"""
+    with _lock:
+        for k in list(_store):
+            if k not in HEAVY:
+                _store.pop(k, None)
 
 
 def clear(*keys: str):

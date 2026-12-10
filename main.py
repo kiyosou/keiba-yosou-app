@@ -33,8 +33,9 @@ async def clear_cache_after_write(request: Request, call_next):
     """保存・取り込みなど(GET以外)のあとは、キャッシュしていたデータを捨てて読み直させる。"""
     response = await call_next(request)
     # 自分の買い目の登録・削除は、キャッシュしているデータに関係ないので捨てない(捨てると次の表示が遅くなる)
+    # 取り込んだデータだけで決まる重い集計(展開の指数・相手関係など)は残す(取り込みのときは取り込みの側で全部捨てる)
     if request.method != "GET" and not request.url.path.startswith("/mybets"):
-        app_cache.clear()
+        app_cache.clear_light()
     return response
 
 
