@@ -25,8 +25,8 @@
         <td>{{ f.horse_name }}</td>
         <td>{{ f.note }}</td>
         <td>
-            <form action="/favorites/{{ f.id }}/delete" method="post" style="margin:0;">
-                <button type="submit">削除</button>
+            <form action="/favorites/{{ f.id }}/delete" method="post" class="act-pair">
+                <button type="submit" class="btn-del">削除</button>
             </form>
         </td>
     </tr>

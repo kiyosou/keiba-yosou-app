@@ -12,10 +12,12 @@
         <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{{ race.label }}</a>
         <span class="item-actions">
             <a class="btn-link small" href="/rating/race/{{ race.id }}">レーティング</a>
-            <a class="btn-link small" href="/races/{{ race.id }}/edit">編集</a>
-            <form action="/races/{{ race.id }}/delete" method="post" onsubmit="return confirm('このレースと、紐づく馬・結果データも全て削除されます。よろしいですか？');">
-                <button type="submit">削除</button>
-            </form>
+            <span class="act-pair">
+                <a class="btn-edit" href="/races/{{ race.id }}/edit">編集</a>
+                <form action="/races/{{ race.id }}/delete" method="post" onsubmit="return confirm('このレースと、紐づく馬・結果データも全て削除されます。よろしいですか？');">
+                    <button type="submit" class="btn-del">削除</button>
+                </form>
+            </span>
         </span>
     </li>
 {% endfor %}

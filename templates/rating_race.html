@@ -228,7 +228,7 @@
                     {% for n in t.combo.split("-") %}{{ uma(n|int, None, field_size) }}{% if not loop.last %}<span class="bet-dash">-</span>{% endif %}{% endfor %}
                     <span>{{ "{:,}".format(t.amount) }}円</span>
                     {% if got %}<strong class="stat-hit">的中 {{ "{:,}".format(got[0].got) }}円</strong>{% endif %}
-                    <form action="/mybets/delete/{{ t.id }}" method="post" class="ticket-del"><button type="submit" class="small-button">消す</button></form>
+                    <form action="/mybets/delete/{{ t.id }}" method="post" class="ticket-del"><button type="submit" class="small-button btn-del-mini">消す</button></form>
                 </li>
             {% endfor %}
             </ul>

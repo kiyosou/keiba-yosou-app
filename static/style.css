@@ -965,3 +965,21 @@ form input[type="checkbox"], form input[type="radio"] {
 .jra-card { margin-top: 1.2rem; }
 .jra-card form { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
 .error-text { color: #c62828; font-weight: 700; }
+
+/* ===== 編集(青)・削除(赤)ボタン: 横並び・同じ大きさ ===== */
+.act-pair { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; }
+.act-pair form { margin: 0; }
+.act-pair .btn-edit, .act-pair button.btn-del, .race-list .item-actions .act-pair button.btn-del {
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+    width: 4.2rem; height: 2.1rem; padding: 0; margin: 0;
+    border-radius: 6px; font-size: 0.85rem; font-weight: 700; line-height: 1;
+    color: #fff; text-decoration: none; cursor: pointer; white-space: nowrap;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12); transition: background 0.15s;
+}
+.act-pair .btn-edit { background: #1565c0; border: 1px solid #1565c0; }
+.act-pair .btn-edit:hover { background: #0d47a1; border-color: #0d47a1; color: #fff; text-decoration: none; }
+.act-pair button.btn-del, .race-list .item-actions .act-pair button.btn-del { background: #c62828; border: 1px solid #c62828; color: #fff; }
+.act-pair button.btn-del:hover, .race-list .item-actions .act-pair button.btn-del:hover { background: #8e1c1c; border-color: #8e1c1c; color: #fff; }
+.act-pair .btn-edit:active, .act-pair button.btn-del:active { transform: translateY(1px); box-shadow: none; }
+.ticket-del button.btn-del-mini { background: #c62828; border: 1px solid #c62828; color: #fff; border-radius: 4px; }
+.ticket-del button.btn-del-mini:hover { background: #8e1c1c; }

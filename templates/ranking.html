@@ -18,10 +18,12 @@
         <td>{{ horse.score }}</td>
         <td>{{ horse.odds }}</td>
         <td>
-            <a class="btn-link small" href="/horses/{{ horse.id }}/edit">編集</a>
-            <form action="/horses/{{ horse.id }}/delete" method="post" style="margin:0;" onsubmit="return confirm('削除しますか？');">
-                <button type="submit">削除</button>
-            </form>
+            <div class="act-pair">
+                <a class="btn-edit" href="/horses/{{ horse.id }}/edit">編集</a>
+                <form action="/horses/{{ horse.id }}/delete" method="post" onsubmit="return confirm('削除しますか？');">
+                    <button type="submit" class="btn-del">削除</button>
+                </form>
+            </div>
         </td>
     </tr>
     {% endfor %}
