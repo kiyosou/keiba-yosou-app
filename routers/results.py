@@ -119,7 +119,15 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         return {"races": 0, "top1_win": 0, "top1_in3": 0,
                 "kinds": {k: {"races": 0, "hits": 0, "invest": 0, "return": 0} for k in ("単勝", "馬連")}}
 
-    groups = {"全体": {}, "競馬場": {}, "芝・ダート": {}, "距離": {}, "クラス": {}}
+    groups = {"全体": {}, "レースの区分": {}, "競馬場": {}, "芝・ダート": {}, "距離": {}, "クラス": {}}
+    # レースの区分: 記録した順位と、そのレースのオッズ(確定)で判定する
+    import race_class as RCL
+    with Session(engine) as session:
+        odds_by_race: dict[int, dict] = {}
+        for rid_, um, od in session.exec(select(Horse.race_id, Horse.umaban, Horse.odds)
+                                         .where(Horse.race_id.in_(list(snaps) or [-1]))).all():
+            if um:
+                odds_by_race.setdefault(rid_, {})[um] = od
     for rid, pay in pays.items():
         race = races.get(rid)
         if not race:
@@ -138,9 +146,15 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         winner = next((c for (k, c) in pay if k == "単勝"), None)
         places = {c for (k, c) in pay if k == "複勝"}
         cls = CLASS_NAME.get(class_key(conds.get(rid) or race.race_name), "その他")
-        keys = {"全体": "全体", "競馬場": race.venue, "芝・ダート": "ダート" if race.surface.startswith("ダ") else "芝",
+        cls_key = None
+        if rid in snaps:
+            c = RCL.classify(snaps[rid], odds_by_race.get(rid, {}))
+            cls_key = f"{c['mark']} {c['label']}"
+        keys = {"全体": "全体", "レースの区分": cls_key, "競馬場": race.venue, "芝・ダート": "ダート" if race.surface.startswith("ダ") else "芝",
                 "距離": dist_band(race.distance or 0), "クラス": cls}
         for g, key in keys.items():
+            if key is None:
+                continue
             row = groups[g].setdefault(key, new_row())
             row["races"] += 1
             if ranking:
@@ -165,7 +179,8 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
             kk["rate"] = round(kk["return"] * 100 / kk["invest"]) if kk["invest"] else None
         return row
 
-    order = {"競馬場": ["札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉"],
+    order = {"レースの区分": [f"{RCL.CLASSES[k]['mark']} {RCL.CLASSES[k]['label']}" for k in RCL.ORDER],
+             "競馬場": ["札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉"],
              "芝・ダート": ["芝", "ダート"], "距離": ["〜1400m", "1500〜1800m", "1900〜2200m", "2300m〜"],
              "クラス": ["新馬", "未勝利", "1勝クラス", "2勝クラス", "3勝クラス", "オープン", "重賞", "その他"]}
     tables = []

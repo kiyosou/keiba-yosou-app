@@ -293,7 +293,7 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
         result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "",
                        "has_data": e is not None, "live": lives.get(h.id),
                        "pace": {**race_d["pace"]["profiles"].get(h.name, {}), **race_d["pace"]["marks"].get(h.name, {})},
-                       "pace_forecast": race_d["pace"]["forecast"]})
+                       "pace_forecast": race_d["pace"]["forecast"], "pace_kind": race_d["pace"]["kind"]})
         rows.append(result)
     rows.sort(key=lambda r: r["total"], reverse=True)
     for i, r in enumerate(rows, start=1):
@@ -342,7 +342,21 @@ def rating_list(request: Request, date: str = "", venue: str = "", all: int = 0)
             races_with_data = set(session.exec(
                 select(Horse.race_id).join(HorseEntry, HorseEntry.horse_id == Horse.id)
                 .where(Horse.race_id.in_(ids)).distinct()).all())
-        items = [{"race": r, "has_data": r.id in races_with_data} for r in races]
+        # レースの区分(鉄板・妙味・波乱・展開・混戦・見送り)。出走表のあるレースだけ計算する
+        import race_class as RCL
+        classes = {}
+        rated = [r for r in races if r.id in races_with_data]
+        if rated:
+            s = ensure_settings(session)
+            table = load_standard_table(session)
+            verdicts = load_verdicts(session)
+            rd = RaceData(session, rated)
+            for r in rated:
+                rows = rate_race(session, r, s, table, verdicts, data=rd)
+                if rows:
+                    classes[r.id] = RCL.classify(RCL.ranking_from_rows(rows),
+                                                 {x["horse"].umaban: x["horse"].odds for x in rows})
+        items = [{"race": r, "has_data": r.id in races_with_data, "cls": classes.get(r.id)} for r in races]
         goings = (day_goings(session, date, venue, races=[r for r in day_races if r.venue == venue])
                   if venue else {"芝": "", "ダート": ""})
     return templates.TemplateResponse("rating_list.html", {
@@ -431,8 +445,11 @@ def rating_race(request: Request, race_id: int):
     with Session(engine) as session:
         rc = session.exec(select(RaceCourse).where(RaceCourse.race_id == race.id)).first()
     course = CM.course_info(race.venue, race.surface, race.distance, rc.inout if rc else "")
+    import race_class as RCL
+    race_cls = RCL.classify(RCL.ranking_from_rows(rows), {r["horse"].umaban: r["horse"].odds for r in rows}) if rows else None
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "", "course": course,
+        "race_cls": race_cls,
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
         "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,
         "prev_race": prev_race, "next_race": next_race, "other_venues": other_venues,

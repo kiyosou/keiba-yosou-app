@@ -31,11 +31,17 @@
     {% for item in items %}
     <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}" href="/rating/race/{{ item.race.id }}">
         <span class="race-chip-no">{{ item.race.race_number }}R</span>
+        {% if item.cls %}<span class="cls-mark cls-{{ item.cls.key }}" title="{{ item.cls.label }}: {{ item.cls.reason }}">{{ item.cls.mark }}</span>{% endif %}
         <span>{{ item.race.race_name }}</span>
         <span class="race-chip-sub">{{ item.race.surface }}{{ item.race.distance }}m{% if item.race.track_condition %} ・{{ item.race.track_condition }}{% endif %}</span>
     </a>
     {% endfor %}
 </div>
+<p class="cls-legend">
+    {% for m, l in [("🛡️", "鉄板"), ("💰", "妙味"), ("🌊", "波乱"), ("🏇", "展開"), ("🆚", "混戦"), ("🔺", "見送り"), ("❓", "データ不足")] %}
+    <span><span class="cls-mark">{{ m }}</span>{{ l }}</span>
+    {% endfor %}
+</p>
 {% else %}
 <p class="empty-message">表示できるレースがありません。</p>
 {% endif %}

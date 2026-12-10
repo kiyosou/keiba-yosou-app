@@ -44,8 +44,9 @@ def make_snapshots(session, race_ids: list[int]) -> int:
         rated = rate_race(session, race, s, table, verdicts, data=data)
         if not rated:
             continue
-        ranking = [{"rank": i + 1, "umaban": r["horse"].umaban, "name": r["horse"].name, "total": r["total"]}
-                   for i, r in enumerate(rated)]
+        # 順位と、区分の判定に使う情報(過去走があるか・展開の印)も一緒に残す
+        from race_class import ranking_from_rows
+        ranking = ranking_from_rows(rated)
         session.add(AiSnapshot(race_id=race.id, created_at=now, ranking_json=json.dumps(ranking, ensure_ascii=False)))
         saved += 1
     session.commit()
