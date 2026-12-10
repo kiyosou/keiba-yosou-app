@@ -4,11 +4,13 @@
 結果の取り込み   → routers/import_results.py
 共通の部分        → import_common.py
 """
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, HTMLResponse
+from datetime import date as _date, timedelta
+
+from fastapi import APIRouter, Request, Form
+from fastapi.responses import JSONResponse, HTMLResponse, RedirectResponse
 
 from templates import templates
-from import_common import JOBS
+from import_common import JOBS, start_job
 
 router = APIRouter()
 
@@ -16,8 +18,21 @@ KIND_LABELS = {"entries": "出走表", "results": "結果"}
 
 
 @router.get("/day-import")
-def day_import_menu(request: Request):
-    return templates.TemplateResponse("day_import.html", {"request": request})
+def day_import_menu(request: Request, error: str = ""):
+    tomorrow = (_date.today() + timedelta(days=1)).isoformat()
+    return templates.TemplateResponse("day_import.html", {"request": request, "tomorrow": tomorrow, "error": error})
+
+
+@router.post("/day-import/jra-entries")
+def day_import_jra(date: str = Form("")):
+    """保存してあるJRAの出馬表(データ/出走表/出走表_YYYYMMDD_JRA.txt)を、上書きで取り込む。"""
+    import jra_fetch
+    try:
+        _date.fromisoformat(date)
+    except ValueError:
+        return RedirectResponse("/day-import?error=日付を選んでください", status_code=303)
+    job_id = start_job("entries", [], [], 0, 0, jra_fetch.run_jra_entries, date)
+    return RedirectResponse(f"/day-import/progress/{job_id}", status_code=303)
 
 
 @router.get("/day-import/progress/{job_id}")

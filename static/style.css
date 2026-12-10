@@ -960,3 +960,8 @@ form input[type="checkbox"], form input[type="radio"] {
 .stats-table .st-name { min-width: 7rem; white-space: nowrap; }
 .stats-table thead th { text-align: center; }
 .stats-table tbody tr:nth-child(even) { background: #f7faf7; }
+
+/* ===== JRAから出馬表を取り込む ===== */
+.jra-card { margin-top: 1.2rem; }
+.jra-card form { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
+.error-text { color: #c62828; font-weight: 700; }
