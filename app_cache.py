@@ -21,6 +21,7 @@ TTL = {
     "unrated": 600,         # 新馬・障害のレースID
     "course_stats": 1800,   # コース傾向の集計(取り込みのたびに読み直す)
     "ai_settle": 1800,      # 結果一覧: 全レースのAIの買い目の精算
+    "ai_rank": 1800,        # 的中率: 今の設定での全レースの順位(ai_settle と一緒に作る)
     "pace_table": 3600,     # 展開の指数に使う、コースごとの前半・上がりの平均
     "jockey_table": 3600,   # 芝・ダート別の上位騎手
     "level_index": 3600,    # 相手関係(レースごとの出走馬と、各馬の走りの順番)
@@ -43,6 +44,12 @@ def get(key: str, loader):
 
 # 取り込んだデータだけで決まる重い集計。設定の保存などでは捨てない(取り込みのときは全部捨てる)
 HEAVY = {"pace_table", "jockey_table", "level_index", "course_stats", "standard", "unrated", "rr_rows"}
+
+
+def put(key: str, value):
+    """計算したデータを覚えておく(get の loader の外で作ったものを入れたいとき)。"""
+    with _lock:
+        _store[key] = (time.time(), value)
 
 
 def peek(key: str):

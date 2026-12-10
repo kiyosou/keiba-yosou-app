@@ -60,7 +60,8 @@ def add_result(
 @router.get("/results/stats")
 def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: int = -1):
     """的中率: AIの予想(1位・買い方どおりの単勝・馬連)が、条件ごとにどれくらい当たっているか。
-    src=fixed … 予想を固定したレース(あとで設定を変えても変わらない) / src=me … 自分の買い目。"""
+    src=fixed … 予想を固定したレース(あとで設定を変えても変わらない)
+    src=now … 今の設定で全レース(「計算する」を押して計算したとき) / src=me … 自分の買い目。"""
     from rating_models import Payout, RaceInfo, MyBet
     from snapshot import load_snapshots
     from rating import class_key
@@ -119,13 +120,19 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         return {"races": 0, "top1_win": 0, "top1_in3": 0,
                 "kinds": {k: {"races": 0, "hits": 0, "invest": 0, "return": 0} for k in ("単勝", "馬連")}}
 
+    if src == "now":
+        import app_cache as _ac
+        rank_src = _ac.peek("ai_rank") if ai_full is not None else None
+    else:
+        rank_src = snaps
+    rank_src = rank_src or {}
     groups = {"全体": {}, "レースの区分": {}, "競馬場": {}, "芝・ダート": {}, "距離": {}, "クラス": {}}
     # レースの区分: 記録した順位と、そのレースのオッズ(確定)で判定する
     import race_class as RCL
     with Session(engine) as session:
         odds_by_race: dict[int, dict] = {}
         for rid_, um, od in session.exec(select(Horse.race_id, Horse.umaban, Horse.odds)
-                                         .where(Horse.race_id.in_(list(snaps) or [-1]))).all():
+                                         .where(Horse.race_id.in_(list(rank_src) or [-1]))).all():
             if um:
                 odds_by_race.setdefault(rid_, {})[um] = od
     for rid, pay in pays.items():
@@ -136,9 +143,9 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
             tickets = my_tickets(mine.get(rid, []))
             ranking = None
         else:
-            if rid not in snaps:
+            if rid not in rank_src:
                 continue
-            ranking = snaps[rid]
+            ranking = rank_src[rid]
             tickets = ai_tickets({h["rank"]: h for h in ranking}, bets)
         if not tickets:
             continue
@@ -147,8 +154,8 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         places = {c for (k, c) in pay if k == "複勝"}
         cls = CLASS_NAME.get(class_key(conds.get(rid) or race.race_name), "その他")
         cls_key = None
-        if rid in snaps:
-            c = RCL.classify(snaps[rid], odds_by_race.get(rid, {}))
+        if rid in rank_src:
+            c = RCL.classify(rank_src[rid], odds_by_race.get(rid, {}))
             cls_key = f"{c['mark']} {c['label']}"
         keys = {"全体": "全体", "レースの区分": cls_key, "競馬場": race.venue, "芝・ダート": "ダート" if race.surface.startswith("ダ") else "芝",
                 "距離": dist_band(race.distance or 0), "クラス": cls}
@@ -190,6 +197,7 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
     return templates.TemplateResponse("stats.html", {
         "request": request, "tables": tables, "src": src, "n_unfrozen": n_unfrozen,
         "total_rows": total_rows, "vs_row": vs_row, "frozen": frozen,
+        "n_fixed": len(snaps), "now_ready": src != "now" or bool(rank_src),
         "bets": {k: numbers_text(v) for k, v in bets.items()},
     })
 
@@ -288,13 +296,18 @@ def ai_settlements(session, bets, s, table, verdicts, no_rating, race_ids=None) 
         races = session.exec(select(Race).where(Race.id.in_(list(pay_ids)))).all()
         data = RaceData(session, races)
         payouts = load_payouts(session, list(pay_ids))
-        out = {}
+        from race_class import ranking_from_rows
+        out, ranks = {}, {}
         for race in races:
             rated = rate_race(session, race, s, table, verdicts, data=data)
             rank_map = {i + 1: {"umaban": r["horse"].umaban} for i, r in enumerate(rated)}
+            if rated:
+                ranks[race.id] = ranking_from_rows(rated)
             tickets = ai_tickets(rank_map, bets)
             if tickets and race.id in payouts:
                 out[race.id] = settle(tickets, payouts[race.id])
+        if only is None:
+            app_cache.put("ai_rank", ranks)      # 的中率の「今の設定」の表で使う
         return out
     if race_ids is not None:
         return load(race_ids)

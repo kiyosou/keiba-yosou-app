@@ -4,7 +4,8 @@
 <h1>的中率</h1>
 
 <div class="venue-tabs">
-    <a href="/results/stats?src=fixed" class="{% if src != 'me' %}current{% endif %}">AI(予想を固定)</a>
+    <a href="/results/stats?src=fixed" class="{% if src == 'fixed' %}current{% endif %}">AI(予想を固定)</a>
+    <a href="/results/stats?src=now" class="{% if src == 'now' %}current{% endif %}">AI(今の設定)</a>
     <a href="/results/stats?src=me" class="{% if src == 'me' %}current{% endif %}">自分</a>
 </div>
 
@@ -41,10 +42,15 @@
     {% endif %}
 </div>
 
-<h2>条件ごとの的中率</h2>
+<h2>条件ごとの的中率{% if src == 'fixed' %}(予想を固定したレース){% elif src == 'now' %}(今の設定で全レース){% else %}(自分の買い目){% endif %}</h2>
 {% if src != 'me' %}
-<p class="muted-text">買い方: 単勝 {{ bets.win }}位 ／ 馬連 {{ bets.umaren_a }}位 ― {{ bets.umaren_b }}位(1点100円)。予想を固定したレースだけで数えます。
-</p>
+<p class="muted-text">単勝 {{ bets.win }}位を1点100円で買ったとき。(馬連などほかの買い方は、あとで切りかえて見られるようにする予定)</p>
+{% endif %}
+{% if src == 'fixed' and n_fixed == 0 %}
+<p class="empty-message">予想を固定したレースがまだありません。上のタブの「AI(今の設定)」で見るか、「今の設定で固定する」を押してください。</p>
+{% endif %}
+{% if not now_ready %}
+<p class="empty-message">今の設定での計算がまだです。 <a class="btn-link small" href="/results/stats?src=now&full=1" onclick="this.textContent='計算しています…(1分ほど)'">計算する</a></p>
 {% endif %}
 
 {% macro pct(v) -%}{{ "%.1f"|format(v) ~ "%" if v is not none else "-" }}{%- endmacro %}
@@ -56,22 +62,20 @@
 <div class="wide-table">
 <table class="stats-table">
     <thead>
-        <tr><th rowspan="2"></th><th rowspan="2">レース</th>
-            {% if src != 'me' %}<th colspan="2">レーティング1位</th>{% endif %}
-            <th colspan="2">単勝</th><th colspan="2">馬連</th></tr>
-        <tr>{% if src != 'me' %}<th>勝率</th><th>3着内率</th>{% endif %}
-            <th>的中率</th><th>回収率</th><th>的中率</th><th>回収率</th></tr>
+        <tr><th rowspan="2" class="st-name"></th><th rowspan="2" class="st-sep">レース</th>
+            {% if src != 'me' %}<th class="st-sep">レーティング1位</th>{% endif %}
+            <th colspan="2" class="st-sep">単勝</th></tr>
+        <tr>{% if src != 'me' %}<th class="st-sep">3着内率</th>{% endif %}
+            <th class="st-sep">的中率</th><th>回収率</th></tr>
     </thead>
     <tbody>
-    {% for name, r in t.rows %}
+    {% for name, r in t.rows %}{% set kk = r.kinds["単勝"] %}
         <tr>
-            <td>{{ name }}</td>
-            <td class="num-cell">{{ r.races }}</td>
-            {% if src != 'me' %}<td class="num-cell">{{ pct(r.top1_win_rate) }}</td><td class="num-cell">{{ pct(r.top1_in3_rate) }}</td>{% endif %}
-            {% for k in ("単勝", "馬連") %}{% set kk = r.kinds[k] %}
-            <td class="num-cell">{{ pct(kk.hit_rate) }}<span class="course-n">{{ kk.hits }}/{{ kk.races }}</span></td>
+            <td class="st-name">{{ name }}</td>
+            <td class="num-cell st-sep">{{ r.races }}</td>
+            {% if src != 'me' %}<td class="num-cell st-sep">{{ pct(r.top1_in3_rate) }}</td>{% endif %}
+            <td class="num-cell st-sep">{{ pct(kk.hit_rate) }}<span class="course-n">{{ kk.hits }}/{{ kk.races }}</span></td>
             <td class="num-cell">{{ rate(kk.rate) }}</td>
-            {% endfor %}
         </tr>
     {% endfor %}
     </tbody>

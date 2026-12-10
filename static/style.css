@@ -952,3 +952,11 @@ form input[type="checkbox"], form input[type="radio"] {
 /* 区分の印は絵文字にしたので、色の背景はやめて薄い枠だけにする */
 .cls-mark { background: #f5f5f5 !important; color: inherit !important; border: 1px solid #e0e0e0 !important;
             font-size: 1.05rem; min-width: 1.8rem; height: 1.8rem; }
+
+/* ===== 的中率の表: 幅を詰めて、区切りの縦線を入れる ===== */
+.stats-table { width: auto; min-width: 34rem; border-collapse: collapse; }
+.stats-table th, .stats-table td { padding: 0.45rem 0.9rem; }
+.stats-table .st-sep { border-left: 2px solid #cfd8cf; }
+.stats-table .st-name { min-width: 7rem; white-space: nowrap; }
+.stats-table thead th { text-align: center; }
+.stats-table tbody tr:nth-child(even) { background: #f7faf7; }
