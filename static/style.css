@@ -998,3 +998,12 @@ form input[type="checkbox"], form input[type="radio"] {
 
 /* 予想ランキングの着順(3着以内を太字) */
 .finish-top { font-weight: 700; color: var(--turf); }
+
+/* ===== 区分の印の背景色(区分ごとに薄い色) ===== */
+.cls-mark.cls-teppan  { background: #cfd8dc !important; border-color: #b0bec5 !important; }  /* 鉄板: 灰色 */
+.cls-mark.cls-mimi    { background: #fff1a8 !important; border-color: #f2d65c !important; }  /* 妙味: 黄色 */
+.cls-mark.cls-haran   { background: #cfe6ff !important; border-color: #9cc8f5 !important; }  /* 波乱: 水色 */
+.cls-mark.cls-tenkai  { background: #d6efd2 !important; border-color: #a9d8a1 !important; }  /* 展開: 薄い緑 */
+.cls-mark.cls-konsen  { background: #ead9f6 !important; border-color: #cfb0e6 !important; }  /* 混戦: 薄い紫 */
+.cls-mark.cls-miokuri { background: #ffffff !important; border-color: #e0e0e0 !important; }  /* 見送り: 白 */
+.cls-mark.cls-nodata  { background: #ffffff !important; border: 1px dashed #bdbdbd !important; } /* データ不足: 白・点線 */

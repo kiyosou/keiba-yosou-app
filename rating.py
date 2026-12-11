@@ -122,6 +122,9 @@ DEFAULT_SETTINGS = [
     ("front_course", "前が有利な競馬場で、前に行く馬", "rule", 2, "中山",
      "競馬場はカンマ区切り。「中山」なら芝もダートも、「中山芝」「中山ダ」なら片方だけ"),
     # --- コースの特徴 ---
+    ("top3_count", "好走経験(JRA平地の3着以内の回数・最大5)", "rule", 0, "",
+     "急坂・反対の回りのような「好走した馬にだけ付くルール」の向きを正しく学習するための目印。"
+     "好走経験そのものの分はこのルールが受け持つ。初期値は0点(学習のおすすめを見て決める)"),
     ("same_turn_good", "回り適性(今回と同じ回りでの好走)", "rule", 2, "", "段階的: 3着以内の回数 ÷ (その条件を走った回数 + 1) × この点。右回り: 札幌・函館・福島・中山・京都・阪神・小倉 / 左回り: 東京・新潟・中京"),
     ("first_turn", "今回の回り(右/左)を初めて走る", "rule", -2, "", "JRAの平地を2走以上している馬だけ"),
     ("turn_biased", "3着以内が反対の回りに集中している", "rule", -2, "", "3着以内が2回以上あって、全部が今回と反対の回り"),
@@ -676,6 +679,7 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     venue = race.get("venue", "")
     turn = turn_of(venue)
     good = [r for r in flat if top3(r)]
+    x["top3_count"] = float(min(len(good), 5))
     if turn:
         turns_run = {turn_of(r.get("venue", "")) for r in flat}
         if any(turn_of(r.get("venue", "")) == turn for r in good):

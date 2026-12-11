@@ -38,8 +38,8 @@
     {% endfor %}
 </div>
 <p class="cls-legend">
-    {% for m, l in [("🛡️", "鉄板"), ("💰", "妙味"), ("🌊", "波乱"), ("🏇", "展開"), ("🆚", "混戦"), ("🔺", "見送り"), ("❓", "データ不足")] %}
-    <span><span class="cls-mark">{{ m }}</span>{{ l }}</span>
+    {% for k, m, l in [("teppan", "🛡️", "鉄板"), ("mimi", "💰", "妙味"), ("haran", "🌊", "波乱"), ("tenkai", "🏇", "展開"), ("konsen", "🆚", "混戦"), ("miokuri", "🔺", "見送り"), ("nodata", "❓", "データ不足")] %}
+    <span><span class="cls-mark cls-{{ k }}">{{ m }}</span>{{ l }}</span>
     {% endfor %}
 </p>
 {% else %}
