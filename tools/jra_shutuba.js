@@ -22,7 +22,11 @@
     for (const [no, rc] of races) {
       const h = await post('accessD.html', rc); const d = new DOMParser().parseFromString(h, 'text/html');
       const hd = d.querySelector('.race_header'); const q = s => T(hd?.querySelector(s)?.textContent);
-      const cat = q('.cell.category'), cls = q('.cell.class'); const name = q('.race_name') || (cat + cls).replace(/\s/g, '');
+      const cat = q('.cell.category'), cls = q('.cell.class');
+      // 重賞・リステッドは名前の後ろに付ける(例: 中日新聞杯 GIII / リゲルステークス リステッド)。アプリはこれで格付けの印を出す
+      const gimg = hd?.querySelector('.race_name img[src*="grade"]');
+      const galt = (gimg?.alt || '').replace(/Ⅲ/g, 'III').replace(/Ⅱ/g, 'II').replace(/Ⅰ/g, 'I').replace(/\s/g, '');
+      const name = (q('.race_name') || (cat + cls).replace(/\s/g, '')) + (galt ? ' ' + galt : '');
       const dist = (q('.race_title').match(/コース：([\d,]+)/) || [])[1]?.replace(/,/g, '') || '';
       const detail = q('.detail'); const surf = /ダート/.test(detail.split('→')[0]) ? 'ダート' : '芝';
       const io = /外/.test(detail) ? '外' : (/内/.test(detail) ? '内' : '');

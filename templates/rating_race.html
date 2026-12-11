@@ -2,7 +2,7 @@
 {% block title %}{{ race.venue }}{{ race.race_number }}R レーティング{% endblock %}
 {% block content %}
 {% from "uma.html" import uma %}
-<h1>{{ race.date }} {{ race.venue }}{{ race.race_number }}R {{ race.race_name }}</h1>
+<h1>{{ race.date }} {{ race.venue }}{{ race.race_number }}R {{ strip_grade(race.race_name) }}{% set g = grade_of(race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</h1>
 <p class="muted-text">{{ condition }} ／ {{ race.surface }}{{ race.distance }}m ／ 馬場: {{ race.track_condition or "未設定" }}{% if odds_time %} ／ オッズ {{ odds_time }} 取り込み{% endif %}</p>
 {% if race_cls %}<p class="cls-line"><span class="cls-mark cls-{{ race_cls.key }}">{{ race_cls.mark }}</span><strong>{{ race_cls.label }}レース</strong> <span class="muted-text">{{ race_cls.reason }}</span></p>{% endif %}
 {% if course.chips %}<p class="course-chips">{% for c in course.chips %}<span class="course-chip {{ 'chip-steep' if c == '急坂' else ('chip-turf' if c == '芝スタート' else '') }}">{{ c }}</span>{% endfor %}</p>{% endif %}
@@ -81,8 +81,9 @@
 
 {% if rows %}
 <div class="card pace-card">
-    <h2 class="bias-title">展開の予想</h2>
-    <p>{{ rows[0].pace_forecast or "特に偏りはなさそう" }}</p>
+    {% set pl = {'high':'ハイ','solo':'単騎','slow':'スロー'}.get(rows[0].pace_kind, 'ミドル') %}
+    <h2 class="bias-title">展開の予想 <span class="pace-tag pace-{{ {'ハイ':'high','単騎':'solo','スロー':'slow'}.get(pl, 'mid') }}">{{ pl }}</span></h2>
+    <p>{{ rows[0].pace_forecast or "飛び抜けた特徴はない → 平均的なペースになりそう" }}</p>
     <div class="pace-groups">
         {% for key, icon, label in [("ten_rank", "🏃", "逃げ・先行(テンが速い)"), ("makuri_rank", "⤴", "まくり(4角までに位置を上げる)"), ("agari_rank", "⚡", "末脚(上がりが速い)")] %}
         <div class="pace-group">

@@ -9,7 +9,7 @@
 <ul class="race-list">
 {% for race in races %}
     <li>
-        <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{% if race.cls %}<span class="cls-mark cls-{{ race.cls.key }}" title="{{ race.cls.label }}: {{ race.cls.reason }}">{{ race.cls.mark }}</span>{% else %}<span class="cls-mark cls-blank"></span>{% endif %}{{ race.label }}</a>
+        <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{% if race.cls %}<span class="cls-mark cls-{{ race.cls.key }}" title="{{ race.cls.label }}: {{ race.cls.reason }}">{{ race.cls.mark }}</span>{% else %}<span class="cls-mark cls-blank"></span>{% endif %}{{ race.label }}{% if race.grade %}<span class="grade-tag grade-{{ race.grade.key }}" style="margin-left:0.5rem">{{ race.grade.label }}</span>{% endif %}{% if race.cls and race.cls.pace %}<span class="pace-tag pace-{{ {'ハイ':'high','単騎':'solo','スロー':'slow'}.get(race.cls.pace, 'mid') }}" style="margin-left:0.5rem">{{ race.cls.pace }}</span>{% endif %}</a>
         <span class="item-actions">
             <a class="btn-link small" href="/rating/race/{{ race.id }}">レーティング</a>
             <span class="act-pair">

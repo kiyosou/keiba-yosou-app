@@ -33,6 +33,34 @@ CLASSES = {
 ORDER = ["teppan", "mimi", "haran", "tenkai", "konsen", "miokuri", "nodata"]
 
 
+import re as _re
+
+GRADE_RE = _re.compile(r"\s*((?:J・)?G(?:III|II|I)|リステッド|\(L\))\s*$")
+GRADE_KEYS = {"GI": "g1", "GII": "g2", "GIII": "g3", "リステッド": "l", "(L)": "l"}
+
+
+def grade_of(race_name: str) -> dict | None:
+    """レース名の後ろの格付け(GI・GII・GIII・リステッド)。無ければ None。
+    返り値: {"key": g1/g2/g3/l, "label": 表示する文字}。障害の J・GI なども同じ色。"""
+    m = GRADE_RE.search(race_name or "")
+    if not m:
+        return None
+    g = m.group(1)
+    key = GRADE_KEYS.get(g.replace("J・", ""), "l")
+    label = "L" if key == "l" else g.replace("III", "Ⅲ").replace("II", "Ⅱ").replace("GI", "GⅠ")
+    return {"key": key, "label": label}
+
+
+PACE_LABELS = {"high": "ハイ", "solo": "単騎", "slow": "スロー"}
+
+
+def pace_label(kind: str, has_data: bool = True) -> str:
+    """ペース予想の短い名前: ハイ・単騎・スロー・ミドル(どれでもない)。展開のデータが無ければ空。"""
+    if not has_data:
+        return ""
+    return PACE_LABELS.get(kind or "", "ミドル")
+
+
 def classify(ranking: list[dict], odds: dict) -> dict:
     """ranking: AIの順位 [{"rank", "umaban", "total", "has_data"?, "nige"?, "agari_rank"?, "pace_kind"?}, ...]
     odds: {馬番: 単勝オッズ}。 返り値: {"key", "label", "mark", "reason"}"""

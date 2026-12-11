@@ -350,8 +350,11 @@ def race_classes(session, races) -> tuple[dict, set]:
             except Exception:
                 continue
             if rows:
-                classes[r.id] = RCL.classify(RCL.ranking_from_rows(rows),
-                                             {x["horse"].umaban: x["horse"].odds for x in rows})
+                cls = dict(RCL.classify(RCL.ranking_from_rows(rows),
+                                        {x["horse"].umaban: x["horse"].odds for x in rows}))
+                has_pace = any((x.get("pace") or {}).get("n") for x in rows)
+                cls["pace"] = RCL.pace_label(rows[0].get("pace_kind", ""), has_pace)
+                classes[r.id] = cls
     return classes, races_with_data
 
 

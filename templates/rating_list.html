@@ -32,7 +32,8 @@
     <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}" href="/rating/race/{{ item.race.id }}">
         <span class="race-chip-no">{{ item.race.race_number }}R</span>
         {% if item.cls %}<span class="cls-mark cls-{{ item.cls.key }}" title="{{ item.cls.label }}: {{ item.cls.reason }}">{{ item.cls.mark }}</span>{% endif %}
-        <span>{{ item.race.race_name }}</span>
+        <span>{{ strip_grade(item.race.race_name) }}{% set g = grade_of(item.race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</span>
+        {% if item.cls and item.cls.pace %}<span class="pace-tag pace-{{ {'ハイ':'high','単騎':'solo','スロー':'slow'}.get(item.cls.pace, 'mid') }}">{{ item.cls.pace }}</span>{% endif %}
         <span class="race-chip-sub">{{ item.race.surface }}{{ item.race.distance }}m{% if item.race.track_condition %} ・{{ item.race.track_condition }}{% endif %}</span>
     </a>
     {% endfor %}

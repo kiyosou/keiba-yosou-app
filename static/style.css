@@ -1016,3 +1016,21 @@ form input[type="checkbox"], form input[type="radio"] {
 /* 馬一覧: スコアの範囲 */
 .score-range { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
 .score-range input { width: 5.5rem; }
+
+/* ===== ペース予想の札(ハイ・単騎・スロー・ミドル) ===== */
+.pace-tag { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+            line-height: 1.5; border: 1px solid transparent; vertical-align: middle; white-space: nowrap; }
+.pace-tag.pace-high { background: #fde2e2; color: #b71c1c; border-color: #f5b5b5; }  /* ハイ: 赤 */
+.pace-tag.pace-solo { background: #fff1d6; color: #a15c00; border-color: #f3cf8a; }  /* 単騎: 橙 */
+.pace-tag.pace-slow { background: #dcecff; color: #0d47a1; border-color: #a9cbf2; }  /* スロー: 青 */
+.pace-tag.pace-mid  { background: #eeeeee; color: #555;    border-color: #d6d6d6; }  /* ミドル: 灰 */
+.race-chip .pace-tag { align-self: flex-start; }
+
+/* ===== レースの格付け(GI 金・GII 赤・GIII 緑・リステッド 青)。文字は背景と同化しない濃さにする ===== */
+.grade-tag { display: inline-block; padding: 0.05rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: 800;
+             line-height: 1.45; letter-spacing: 0.02em; vertical-align: middle; white-space: nowrap; border: 1px solid transparent; }
+h1 .grade-tag { font-size: 0.6em; }
+.grade-tag.grade-g1 { background: #f7c948; color: #4a3200; border-color: #c99a06; }  /* GI: 金(濃い茶色の文字) */
+.grade-tag.grade-g2 { background: #d32f2f; color: #ffffff; border-color: #a31515; }  /* GII: 赤 */
+.grade-tag.grade-g3 { background: #2e7d32; color: #ffffff; border-color: #1b5e20; }  /* GIII: 緑 */
+.grade-tag.grade-l  { background: #1565c0; color: #ffffff; border-color: #0d47a1; }  /* リステッド: 青 */
