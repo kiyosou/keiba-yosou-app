@@ -72,6 +72,14 @@ def _ensure_settings_db(session) -> dict:
         jt.text = R.OLD_JOCKEY_TEXT
         session.add(jt)
         added = True
+    # ルールの中身を変えたときは、名前と説明も新しくする(点数はそのまま)
+    for key, old_label in (("local_only", "今回メイン4場で、ローカルでしか走れていない"),):
+        row = rows.get(key)
+        if row and row.label == old_label:
+            d = next(x for x in R.DEFAULT_SETTINGS if x[0] == key)
+            row.label, row.note = d[1], d[5]
+            session.add(row)
+            added = True
     for i, (key, label, kind, value, text, note) in enumerate(R.DEFAULT_SETTINGS):
         if key not in rows:
             session.add(RatingSetting(key=key, label=label, kind=kind, value=float(value),

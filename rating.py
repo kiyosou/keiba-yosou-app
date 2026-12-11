@@ -126,8 +126,8 @@ DEFAULT_SETTINGS = [
     ("first_turn", "今回の回り(右/左)を初めて走る", "rule", -2, "", "JRAの平地を2走以上している馬だけ"),
     ("turn_biased", "3着以内が反対の回りに集中している", "rule", -2, "", "3着以内が2回以上あって、全部が今回と反対の回り"),
     ("flat_to_slope", "今回は急坂のコースで、3着以内が急坂以外だけ", "rule", -2, "", "急坂: 中山・阪神・中京(コースの基本データより)"),
-    ("local_only", "今回メイン4場で、ローカルでしか走れていない", "rule", -2, "",
-     "直近の走りでメイン4場(東京・中山・阪神・京都)の3着以内が無く、走りの半分以上がローカル"),
+    ("local_only", "今回メイン4場で、好走がローカルに偏っている", "rule", -2, "",
+     "直近の5着以内のうち、ローカルの方がメイン4場(東京・中山・阪神・京都)より多い"),
     ("inner_turn_front", "内回りのレースで、前に行く馬", "rule", 1, "", "前に行く度合い(0〜1) × この点"),
     ("outer_turn_closer", "外回りのレースで、後ろから行く馬", "rule", 1, "", "後ろから行く度合い(0〜1) × この点"),
     ("short_corner_inner", "1コーナーまでが短いコースで、内枠(1〜2枠)", "rule", 2,
@@ -688,10 +688,13 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     if CM.is_steep(venue) and good and all(not CM.is_steep(r.get("venue", "")) for r in good):
         x["flat_to_slope"] = 1.0
     if venue in MAIN_VENUES and flat:
+        # ローカルで好走していても、メインで通用するとは限らない:
+        # 直近の5着以内のうち、ローカルの方がメイン4場より多ければ付ける(5着以内が無ければ付けない)
         recent = flat[:len(recent_weights(s))]
-        main_good = any(top3(r) and r.get("venue") in MAIN_VENUES for r in recent)
-        n_local = sum(1 for r in recent if r.get("venue") not in MAIN_VENUES)
-        if not main_good and n_local * 2 >= len(recent):
+        good5 = [r for r in recent if (finish_number(r) or 99) <= 5]
+        n_main5 = sum(1 for r in good5 if r.get("venue") in MAIN_VENUES)
+        n_local5 = len(good5) - n_main5
+        if n_local5 > n_main5:
             x["local_only"] = 1.0
     info = CM.course_info(venue, race.get("surface", ""), race.get("distance"), race.get("inout", ""))
     if info["inout"] == "内" and front:
