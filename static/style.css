@@ -983,3 +983,18 @@ form input[type="checkbox"], form input[type="radio"] {
 .act-pair .btn-edit:active, .act-pair button.btn-del:active { transform: translateY(1px); box-shadow: none; }
 .ticket-del button.btn-del-mini { background: #c62828; border: 1px solid #c62828; color: #fff; border-radius: 4px; }
 .ticket-del button.btn-del-mini:hover { background: #8e1c1c; }
+
+/* ===== 並べ替えできる見出し ===== */
+.sort-th { cursor: pointer; user-select: none; text-decoration: underline dotted; text-underline-offset: 3px; }
+.sort-th:hover { color: var(--gold); }
+.sort-th.sorted { color: var(--gold); }
+.sort-ind { font-size: 0.8em; }
+
+/* ===== 馬一覧の検索・ページ送り ===== */
+.horse-search { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.horse-search button[type="submit"] { margin-top: 0; padding: 0.45rem 1.2rem; }
+.page-nav a.current { background: var(--turf, #1F4D3A); color: #fff; }
+.pager { align-items: center; }
+
+/* 予想ランキングの着順(3着以内を太字) */
+.finish-top { font-weight: 700; color: var(--turf); }

@@ -631,7 +631,8 @@ def rating_set_verdict(horse_name: str = Form(...), date: str = Form(...), verdi
 def rating_check(request: Request, date: str = ""):
     """その日のレースに出る馬の「人気馬の大敗(要確認)」と、判定済みの走りの一覧。"""
     with Session(engine, expire_on_commit=False) as session:
-        dates = sorted({r.date for r in session.exec(select(Race)).all()}, reverse=True)
+        # 日付だけを読む(以前は全レースを読んでいたので重かった)
+        dates = list(session.exec(select(Race.date).distinct().order_by(Race.date.desc())).all())
         if not date and dates:
             date = dates[0]
         s = ensure_settings(session)

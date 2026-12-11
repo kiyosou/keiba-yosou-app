@@ -27,7 +27,7 @@
 {% endif %}
 <p class="page-nav top-nav"><a href="/rating/check?date={{ race.date }}">人気馬の大敗の確認</a>
     <a href="/rating/settings">加減点ルール設定</a>
-    <a href="/horses/ranking-page/{{ race.id }}">10点満点のランキング</a>
+    <a href="/horses/ranking-page/{{ race.id }}">予想ランキング</a>
     <a href="/results/list">結果一覧</a></p>
 
 <div class="card going-card">
@@ -102,16 +102,18 @@
 <table class="rating-table">
     <thead>
         <tr>
-            <th>順位</th><th>馬番</th><th>馬名</th><th>騎手</th>
-            <th>能力値</th><th>展開<br><span class="th-sub">(テン/上がり)</span></th><th>当日の加減点</th><th>手動</th><th>合計</th>
-            <th>単勝<br><span class="th-sub">(人気)</span></th><th>馬体重</th>
-            {% if has_model %}<th>勝率</th><th>期待値</th>{% endif %}
+            <th class="sort-th" data-key="rank" data-first="asc">順位<span class="sort-ind"></span></th><th class="sort-th" data-key="uma" data-first="asc">馬番<span class="sort-ind"></span></th><th>馬名</th><th>騎手</th>
+            <th class="sort-th" data-key="ability" data-first="desc">能力値<span class="sort-ind"></span></th><th>展開<br><span class="th-sub">(テン/上がり)</span></th><th>当日の加減点</th><th>手動</th><th>合計</th>
+            <th class="sort-th" data-key="odds" data-first="asc">単勝<span class="sort-ind"></span><br><span class="th-sub">(人気)</span></th><th>馬体重</th>
+            {% if has_model %}<th>勝率</th><th class="sort-th" data-key="ev" data-first="desc">期待値<span class="sort-ind"></span></th>{% endif %}
             {% if has_finish %}<th>着順</th>{% endif %}
         </tr>
     </thead>
     <tbody>
     {% for r in rows %}
-        <tr id="horse-{{ r.horse.id }}" class="{% if r.rank == 1 %}rank-1{% endif %}">
+        <tr id="horse-{{ r.horse.id }}" class="main-row {% if r.rank == 1 %}rank-1{% endif %}"
+            data-rank="{{ r.rank }}" data-uma="{{ r.horse.umaban or '' }}" data-ability="{{ r.ability.value if r.ability.value is not none else '' }}"
+            data-odds="{{ r.horse.odds or '' }}" data-ev="{{ r.ev or '' }}">
             <td>{{ r.rank }}</td>
             <td class="uma-cell">{{ uma(r.horse.umaban, r.horse.waku, rows|length) }}</td>
             <td class="wrap-cell">
@@ -194,6 +196,39 @@
     </tbody>
 </table>
 </div>
+<script>
+// 表の並べ替え(見出しをクリック。もう一度押すと逆順。値が無い馬は常に下)
+(function () {
+    const table = document.querySelector(".rating-table");
+    if (!table) return;
+    const tbody = table.tBodies[0];
+    let curKey = null, curDir = null;
+    table.querySelectorAll(".sort-th").forEach(th => {
+        th.addEventListener("click", () => {
+            const key = th.dataset.key;
+            const dir = (curKey === key) ? (curDir === "asc" ? "desc" : "asc") : th.dataset.first;
+            curKey = key; curDir = dir;
+            const pairs = [...tbody.querySelectorAll("tr.main-row")].map(tr => {
+                const detail = tr.nextElementSibling && tr.nextElementSibling.classList.contains("detail-row") ? tr.nextElementSibling : null;
+                const v = parseFloat(tr.dataset[key]);
+                return { tr, detail, v: isNaN(v) ? null : v, rank: parseFloat(tr.dataset.rank) || 0 };
+            });
+            pairs.sort((a, b) => {
+                if (a.v === null && b.v === null) return a.rank - b.rank;
+                if (a.v === null) return 1;
+                if (b.v === null) return -1;
+                if (a.v !== b.v) return dir === "asc" ? a.v - b.v : b.v - a.v;
+                return a.rank - b.rank;
+            });
+            pairs.forEach(p => { tbody.appendChild(p.tr); if (p.detail) tbody.appendChild(p.detail); });
+            table.querySelectorAll(".sort-th").forEach(h => {
+                h.classList.toggle("sorted", h === th);
+                h.querySelector(".sort-ind").textContent = (h === th) ? (dir === "asc" ? " ▲" : " ▼") : "";
+            });
+        });
+    });
+})();
+</script>
 
 <div class="card bet-card" id="my-bets">
     <h2>買い目(AI と 自分)</h2>

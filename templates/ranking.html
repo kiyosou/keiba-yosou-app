@@ -7,7 +7,7 @@
 <p class="page-nav"><a href="{{ back_url }}">この日のレース一覧に戻る</a></p>
 {% endif %}
 <table>
-    <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th><th></th></tr>
+    <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th>{% if has_finish %}<th>着順</th>{% endif %}<th></th></tr>
     {% for horse in horses %}
     <tr class="{% if loop.index == 1 %}rank-1{% endif %}">
         <td>{{ loop.index }}</td>
@@ -17,6 +17,7 @@
         <td>{{ horse.memo_tag }}</td>
         <td>{{ horse.score }}</td>
         <td>{{ horse.odds }}</td>
+        {% if has_finish %}<td class="{{ 'finish-top' if horse.finish and horse.finish <= 3 else '' }}">{{ horse.finish if horse.finish and horse.finish < 90 else "-" }}</td>{% endif %}
         <td>
             <div class="act-pair">
                 <a class="btn-edit" href="/horses/{{ horse.id }}/edit">編集</a>

@@ -18,6 +18,7 @@ def ranking_page(
         race = session.get(Race, race_id)
         horses = session.exec(select(Horse).where(Horse.race_id == race_id)).all()
         rated = {}
+        finishes = {}
         if race:
             # レーティング(能力値+加減点)で並べる。脚質も、出走表に無ければ走りの記録(前走の通過順)から出す
             from routers.rating import ensure_settings, load_standard_table, load_verdicts, rate_race
@@ -27,6 +28,8 @@ def ranking_page(
                 rated = {r["horse"].id: r for r in rows}
             except Exception:
                 rated = {}
+            from routers.rating import finishes_for_race
+            finishes = finishes_for_race(session, race)   # 結果があれば着順も出す
         horse_list = []
         for h in horses:
             r = rated.get(h.id)
@@ -43,6 +46,7 @@ def ranking_page(
                 "running_style": style or "不明",
                 "memo_tag": h.memo_tag,
                 "rated": r is not None,
+                "finish": finishes.get(h.name),
             })
         horse_list.sort(key=lambda x: x["score"], reverse=True)
 
@@ -63,4 +67,5 @@ def ranking_page(
         "request": request, "horses": horse_list,
         "race_label": race_label(race) if race else "",
         "race_id": race_id, "back_url": back_url,
+        "has_finish": bool(finishes),
     })

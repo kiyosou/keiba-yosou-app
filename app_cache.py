@@ -26,6 +26,7 @@ TTL = {
     "jockey_table": 3600,   # 芝・ダート別の上位騎手
     "level_index": 3600,    # 相手関係(レースごとの出走馬と、各馬の走りの順番)
     "rr_rows": 600,         # 走りの記録の全件(上の3つを作るときに1回だけ読む)
+    "style_idx": 3600,      # 馬一覧の脚質: 馬ごとの走りの通過順(新しい順)
 }
 
 
@@ -43,7 +44,7 @@ def get(key: str, loader):
 
 
 # 取り込んだデータだけで決まる重い集計。設定の保存などでは捨てない(取り込みのときは全部捨てる)
-HEAVY = {"pace_table", "jockey_table", "level_index", "course_stats", "standard", "unrated", "rr_rows"}
+HEAVY = {"pace_table", "jockey_table", "level_index", "course_stats", "standard", "unrated", "rr_rows", "style_idx"}
 
 
 def put(key: str, value):
