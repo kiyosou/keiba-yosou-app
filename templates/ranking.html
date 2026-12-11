@@ -32,36 +32,6 @@
 
 <p class="page-nav">
     <a href="/rating/race/{{ race_id }}">レーティングの詳しい内訳を見る</a>
-    <a href="/horses/export/{{ race_id }}">CSVエクスポート</a>
-    <button class="theme-toggle" onclick="openImportModal()" type="button">CSVインポート</button>
-    <a href="/horses/paste-import/{{ race_id }}">出馬表から取り込み</a>
-    <a href="/analysis/{{ race_id }}/paste">結果を貼り付けて登録・分析</a>
-    <a href="/analysis/{{ race_id }}">レース分析</a>
 </p>
 
-<div class="modal-overlay" id="import-modal">
-    <div class="modal-box">
-        <button class="modal-close" onclick="closeImportModal()">×</button>
-        <h2>馬データ一括インポート</h2>
-        <p>CSVファイル(馬名, 脚質, メモタグ, 過去走内容, コース適性, 展開, オッズ)を選んでください。</p>
-        <p><a href="/horses/import-template">テンプレートCSVをダウンロード</a></p>
-        <form action="/horses/import/{{ race_id }}" method="post" enctype="multipart/form-data" class="form-grid">
-            <label class="full">CSVファイル
-                <input type="file" name="file" accept=".csv,.xlsx" required>
-            </label>
-            <div class="full">
-                <button type="submit">インポートする</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<script>
-    function openImportModal() {
-        document.getElementById('import-modal').classList.add('open');
-    }
-    function closeImportModal() {
-        document.getElementById('import-modal').classList.remove('open');
-    }
-</script>
 {% endblock %}
