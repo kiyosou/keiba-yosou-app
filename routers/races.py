@@ -69,7 +69,12 @@ def races_by_date(request: Request, date: str, venue: str = ""):
             venue = day_venues[0] if day_venues else ""
 
         selected = sorted([r for r in races if r.venue == venue], key=lambda r: r.race_number)
-        race_list = [{"id": r.id, "label": race_label(r), "number": r.race_number} for r in selected]
+        # レースの区分の印(レーティング一覧と同じ)。新馬戦など、レーティングを出さないレースには付けない
+        from routers.rating import race_classes, unrated_race_ids
+        skip = unrated_race_ids(session)
+        classes, _ = race_classes(session, [r for r in selected if r.id not in skip])
+        race_list = [{"id": r.id, "label": race_label(r), "number": r.race_number,
+                      "cls": classes.get(r.id)} for r in selected]
 
         bias = session.exec(
             select(TrackBias).where(TrackBias.date == date, TrackBias.venue == venue)

@@ -326,6 +326,35 @@ def finishes_for_race(session, race: Race, data: "RaceData | None" = None) -> di
 # ---------------------------------------------------------------------------
 # レース一覧
 # ---------------------------------------------------------------------------
+def race_classes(session, races) -> tuple[dict, set]:
+    """レースの区分(鉄板・妙味・波乱・展開・混戦・見送り・データ不足)。
+    返り値: ({レースid: 区分}, 出走表のデータ(騎手など)があるレースidの集合)。
+    出走表のあるレースだけ計算する(レース一覧とレーティング一覧で共通)。"""
+    import race_class as RCL
+    ids = [r.id for r in races]
+    races_with_data = set()
+    if ids:
+        races_with_data = set(session.exec(
+            select(Horse.race_id).join(HorseEntry, HorseEntry.horse_id == Horse.id)
+            .where(Horse.race_id.in_(ids)).distinct()).all())
+    classes = {}
+    rated = [r for r in races if r.id in races_with_data]
+    if rated:
+        s = ensure_settings(session)
+        table = load_standard_table(session)
+        verdicts = load_verdicts(session)
+        rd = RaceData(session, rated)
+        for r in rated:
+            try:
+                rows = rate_race(session, r, s, table, verdicts, data=rd)
+            except Exception:
+                continue
+            if rows:
+                classes[r.id] = RCL.classify(RCL.ranking_from_rows(rows),
+                                             {x["horse"].umaban: x["horse"].odds for x in rows})
+    return classes, races_with_data
+
+
 @router.get("/rating")
 def rating_list(request: Request, date: str = "", venue: str = "", all: int = 0):
     """日付 → 競馬場 の順に選んで、その場のレースだけを出す。"""
@@ -343,27 +372,7 @@ def rating_list(request: Request, date: str = "", venue: str = "", all: int = 0)
         hidden = set() if all else (unrated_race_ids(session) & {r.id for r in races})
         n_hidden = len(hidden)
         races = [r for r in races if r.id not in hidden]
-        ids = [r.id for r in races]
-        races_with_data = set()
-        if ids:
-            # 出走表のデータ(騎手など)が入っているレース。馬と当日の情報をつなげて1回で調べる
-            races_with_data = set(session.exec(
-                select(Horse.race_id).join(HorseEntry, HorseEntry.horse_id == Horse.id)
-                .where(Horse.race_id.in_(ids)).distinct()).all())
-        # レースの区分(鉄板・妙味・波乱・展開・混戦・見送り)。出走表のあるレースだけ計算する
-        import race_class as RCL
-        classes = {}
-        rated = [r for r in races if r.id in races_with_data]
-        if rated:
-            s = ensure_settings(session)
-            table = load_standard_table(session)
-            verdicts = load_verdicts(session)
-            rd = RaceData(session, rated)
-            for r in rated:
-                rows = rate_race(session, r, s, table, verdicts, data=rd)
-                if rows:
-                    classes[r.id] = RCL.classify(RCL.ranking_from_rows(rows),
-                                                 {x["horse"].umaban: x["horse"].odds for x in rows})
+        classes, races_with_data = race_classes(session, races)
         items = [{"race": r, "has_data": r.id in races_with_data, "cls": classes.get(r.id)} for r in races]
         goings = (day_goings(session, date, venue, races=[r for r in day_races if r.venue == venue])
                   if venue else {"芝": "", "ダート": ""})

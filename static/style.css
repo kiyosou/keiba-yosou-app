@@ -1007,3 +1007,8 @@ form input[type="checkbox"], form input[type="radio"] {
 .cls-mark.cls-konsen  { background: #ead9f6 !important; border-color: #cfb0e6 !important; }  /* 混戦: 薄い紫 */
 .cls-mark.cls-miokuri { background: #ffffff !important; border-color: #e0e0e0 !important; }  /* 見送り: 白 */
 .cls-mark.cls-nodata  { background: #ffffff !important; border: 1px dashed #bdbdbd !important; } /* データ不足: 白・点線 */
+
+/* レース一覧: 区分の印(印の無いレースは同じ幅の空きにして、文字の位置をそろえる) */
+.race-list li > a { display: inline-flex; align-items: center; }
+.cls-mark.cls-blank { visibility: hidden; }
+.race-list .cls-mark { width: 1.9rem; flex: none; box-sizing: border-box; padding: 0; margin-right: 0.5rem; }

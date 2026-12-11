@@ -9,7 +9,7 @@
 <ul class="race-list">
 {% for race in races %}
     <li>
-        <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{{ race.label }}</a>
+        <a href="/horses/ranking-page/{{ race.id }}?back_date={{ date }}&venue={{ venue }}">{% if race.cls %}<span class="cls-mark cls-{{ race.cls.key }}" title="{{ race.cls.label }}: {{ race.cls.reason }}">{{ race.cls.mark }}</span>{% else %}<span class="cls-mark cls-blank"></span>{% endif %}{{ race.label }}</a>
         <span class="item-actions">
             <a class="btn-link small" href="/rating/race/{{ race.id }}">レーティング</a>
             <span class="act-pair">
@@ -22,6 +22,11 @@
     </li>
 {% endfor %}
 </ul>
+<p class="cls-legend">
+    {% for k, m, l in [("teppan", "🛡️", "鉄板"), ("mimi", "💰", "妙味"), ("haran", "🌊", "波乱"), ("tenkai", "🏇", "展開"), ("konsen", "🆚", "混戦"), ("miokuri", "🔺", "見送り"), ("nodata", "❓", "データ不足")] %}
+    <span><span class="cls-mark cls-{{ k }}">{{ m }}</span>{{ l }}</span>
+    {% endfor %}
+</p>
 {% else %}
 <p class="empty-message">該当するレースがありません。</p>
 {% endif %}
