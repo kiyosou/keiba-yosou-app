@@ -1012,3 +1012,7 @@ form input[type="checkbox"], form input[type="radio"] {
 .race-list li > a { display: inline-flex; align-items: center; }
 .cls-mark.cls-blank { visibility: hidden; }
 .race-list .cls-mark { width: 1.9rem; flex: none; box-sizing: border-box; padding: 0; margin-right: 0.5rem; }
+
+/* 馬一覧: スコアの範囲 */
+.score-range { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.score-range input { width: 5.5rem; }

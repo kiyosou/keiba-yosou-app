@@ -14,6 +14,7 @@ _store: dict[str, tuple[float, object]] = {}
 
 TTL = {
     "settings": 120,        # 加減点ルールの設定
+    "latest_scores": 900,   # 馬一覧のスコアの絞り込み: 全部の馬の一番新しい出走のレーティング
     "bets": 120,            # 結果一覧の買い方
     "learn": 120,           # 最新の学習結果
     "verdicts": 300,        # 大敗の判定

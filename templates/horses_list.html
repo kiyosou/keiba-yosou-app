@@ -2,26 +2,31 @@
 {% block title %}馬一覧{% endblock %}
 {% block content %}
 <h1>馬一覧</h1>
-{% macro qs(p) %}?style={{ style|urlencode }}&q={{ q|urlencode }}&page={{ p }}{% endmacro %}
+{% macro qs(p) %}?style={{ style|urlencode }}&q={{ q|urlencode }}&smin={{ smin|urlencode }}&smax={{ smax|urlencode }}&page={{ p }}{% endmacro %}
+{% set keep = "&smin=" ~ (smin|urlencode) ~ "&smax=" ~ (smax|urlencode) %}
 <form action="/horses" method="get" class="inline-form horse-search">
     <input type="hidden" name="style" value="{{ style }}">
     <label>馬名で検索 <input type="text" name="q" value="{{ q }}" placeholder="馬名の一部"></label>
+    <label class="score-range">スコア
+        <input type="number" name="smin" value="{{ smin }}" step="0.1" placeholder="下限">点以上
+        <input type="number" name="smax" value="{{ smax }}" step="0.1" placeholder="上限">点以下
+    </label>
     <button type="submit">検索</button>
-    {% if q %}<a class="btn-link small" href="/horses?style={{ style|urlencode }}">検索を消す</a>{% endif %}
+    {% if q or smin or smax %}<a class="btn-link small" href="/horses?style={{ style|urlencode }}">条件を消す</a>{% endif %}
 </form>
 <p class="page-nav">
     脚質で絞り込み:
-    <a href="/horses?q={{ q|urlencode }}">すべて</a>
+    <a href="/horses?q={{ q|urlencode }}{{ keep }}">すべて</a>
     {% for st in ["逃げ", "先行", "差し", "追込"] %}
-    <a href="/horses?style={{ st }}&q={{ q|urlencode }}"{% if style == st %} class="current"{% endif %}>{{ st }}</a>
+    <a href="/horses?style={{ st }}&q={{ q|urlencode }}{{ keep }}"{% if style == st %} class="current"{% endif %}>{{ st }}</a>
     {% endfor %}
 </p>
 {% if horses %}
-<p class="muted-text">{{ total }}頭 ／ {{ page }} / {{ pages }}ページ(新しく走った順、100頭ずつ)</p>
+<p class="muted-text">{{ total }}頭 ／ {{ page }} / {{ pages }}ページ{% if smin or smax %}(スコアの高い順、100頭ずつ) ／ スコアは一番新しい出走のレーティング{% else %}(新しく走った順、100頭ずつ){% endif %}</p>
 <form action="/horses/compare" method="get">
 <div class="wide-table">
-<table>
-    <tr><th></th><th>馬名</th><th>レース</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th></tr>
+<table class="js-sort">
+    <tr><th></th><th>馬名</th><th class="sort-th" data-col="orig">レース</th><th>脚質</th><th>タグ</th><th class="sort-th" data-col="5" data-first="desc">スコア<br><span class="th-sub">(レーティング)</span></th><th class="sort-th" data-col="6">オッズ</th></tr>
     {% for h in horses %}
     <tr>
         <td><input type="checkbox" name="names" value="{{ h.name }}"></td>
@@ -43,6 +48,7 @@
 <button type="submit">選択した馬を比較する</button>
 </form>
 {% else %}
-<p class="empty-message">{% if q or style %}条件に合う馬がいません。{% else %}まだ馬データが登録されていません。{% endif %}</p>
+<p class="empty-message">{% if q or style or smin or smax %}条件に合う馬がいません。{% else %}まだ馬データが登録されていません。{% endif %}</p>
 {% endif %}
+<script src="/static/table_sort.js"></script>
 {% endblock %}

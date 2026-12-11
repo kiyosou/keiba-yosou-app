@@ -33,14 +33,18 @@
         const waku = (tr.querySelector('td.waku img')?.alt || T(tr.querySelector('td.waku')?.textContent)).match(/\d+/)?.[0] || '';
         const num = T(tr.querySelector('td.num')?.textContent).replace(/\D/g, '');
         const nm = T(horse.querySelector('.name')?.textContent);
+        if (!nm) continue;   // 表の飾りの行(馬名が無い)は飛ばす
         const div = T(horse.querySelector('.division')?.textContent).replace(/[()（）]/g, '');
         const jt = tr.querySelector('td.jockey');
         const age = T(jt?.querySelector('.age')?.textContent).split('/')[0];
         const wt = T(jt?.querySelector('.weight')?.textContent).replace(/[^\d.]/g, '');
         const jk = T(jt?.querySelector('.jockey')?.textContent).replace(/\s/g, '');
-        rows.push([parseInt(num || '99'), `H|${waku}|${num}|${nm}|${age}|${wt}|${jk}|${div}`]);
-        if (!num) noWaku++;
+        rows.push([parseInt(num || '99'), `H|${waku}|${num}|${nm}|${age}|${wt}|${jk}|${div}`, !num]);
       }
+      // 馬番が無い馬: レース全体に馬番が無ければ枠順の発表前。ほかの馬にあれば出走取消なので外す
+      const anyNum = rows.some(r => !r[2]);
+      if (anyNum) { for (let i = rows.length - 1; i >= 0; i--) if (rows[i][2]) rows.splice(i, 1); }
+      else noWaku += rows.length;
       rows.sort((a, b) => a[0] - b[0]).forEach(r => lines.push(r[1])); lines.push('');
       const oc = names(h, 'pw151ou')[0];
       if (oc) {

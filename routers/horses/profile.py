@@ -135,13 +135,37 @@ def _ratings_for(session, races) -> dict:
     return out
 
 
+def _num(v: str):
+    try:
+        return float(v) if str(v).strip() != "" else None
+    except ValueError:
+        return None
+
+
+def _latest_scores(session) -> dict:
+    """全部の馬の「一番新しい出走」のレーティング(馬のid → 合計点)。
+    計算に時間がかかるので少しの間とっておく(設定を変えると捨てて計算し直す)。"""
+    import app_cache
+
+    def load():
+        latest = (select(Horse.id, Horse.race_id).join(Race, Race.id == Horse.race_id)
+                  .distinct(Horse.name).order_by(Horse.name, Race.date.desc(), Horse.id.desc()))
+        race_ids = {rid for _, rid in session.exec(latest).all()}
+        races = session.exec(select(Race).where(Race.id.in_(list(race_ids) or [-1]))).all()
+        return _ratings_for(session, races)
+    return app_cache.get("latest_scores", load)
+
+
 @router.get("/horses")
-def horses_list(request: Request, style: str = "", q: str = "", page: int = 1):
+def horses_list(request: Request, style: str = "", q: str = "", page: int = 1,
+                smin: str = "", smax: str = ""):
     """馬ごとに一番新しい出走だけを、100頭ずつ表示する(名前で検索できる)。
-    以前は全部の馬を読んで画面に全部出していたので重かった。"""
+    脚質やスコア(○点以上○点以下)で絞り込める。"""
     from sqlalchemy import func
     page = max(1, page)
     q = q.strip()
+    lo, hi = _num(smin), _num(smax)
+    by_score = lo is not None or hi is not None
     with Session(engine) as session:
         idx = _style_index(session)
         # 馬名ごとに一番新しいレースの1行だけを選ぶ(PostgreSQL の DISTINCT ON)
@@ -151,29 +175,42 @@ def horses_list(request: Request, style: str = "", q: str = "", page: int = 1):
                   .order_by(Horse.name, Race.date.desc(), Horse.id.desc()))
         if q:
             latest = latest.where(Horse.name.contains(q))
-        if style:
-            # 脚質は出走表に無いことが多いので、決め方(_style)で全頭ぶん出してから絞る
+        scores = _latest_scores(session) if by_score else {}
+        if style or by_score:
+            # 脚質は出走表に無いことが多く、スコアは計算で出すので、全頭ぶん出してから絞る
             class _H:
                 __slots__ = ("name", "running_style")
             cands = []
             for hid, name, rs, d in session.exec(latest).all():
-                o = _H(); o.name = name; o.running_style = rs
-                if _style(o, d, idx) == style:
-                    cands.append((d, hid))
+                if style:
+                    o = _H(); o.name = name; o.running_style = rs
+                    if _style(o, d, idx) != style:
+                        continue
+                if by_score:
+                    sc = scores.get(hid)
+                    if sc is None or (lo is not None and sc < lo) or (hi is not None and sc > hi):
+                        continue
+                # スコアで絞ったときは点数の高い順、それ以外は新しく走った順
+                cands.append(((scores.get(hid), d) if by_score else (d,), hid))
             cands.sort(reverse=True)
             total = len(cands)
             ids = [hid for _, hid in cands[(page - 1) * PER_PAGE: page * PER_PAGE]]
+            order = {hid: i for i, hid in enumerate(ids)}
             cond = Horse.id.in_(ids or [-1])
+            offset = 0
         else:
             sub = latest.subquery()
             total = session.exec(select(func.count()).select_from(sub)).one()
             cond = Horse.id.in_(select(sub.c.hid))
+            offset = (page - 1) * PER_PAGE
         rows = session.exec(
             select(Horse, Race).join(Race, Race.id == Horse.race_id).where(cond)
             .order_by(Race.date.desc(), Race.venue, Race.race_number, Horse.name)
-            .offset(0 if style else (page - 1) * PER_PAGE).limit(PER_PAGE)
+            .offset(offset).limit(PER_PAGE)
         ).all()
-        totals = _ratings_for(session, [r for _, r in rows])
+        if style or by_score:
+            rows = sorted(rows, key=lambda hr: order.get(hr[0].id, 0))   # 上で決めた順に並べ直す
+        totals = scores if by_score else _ratings_for(session, [r for _, r in rows])
         horse_list = [{
             "id": h.id, "name": h.name, "race_id": h.race_id,
             "race_label": race_label(r), "race_date": r.date,
@@ -184,6 +221,7 @@ def horses_list(request: Request, style: str = "", q: str = "", page: int = 1):
     pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
     return templates.TemplateResponse("horses_list.html", {
         "request": request, "horses": horse_list, "style": style, "q": q,
+        "smin": smin.strip(), "smax": smax.strip(),
         "page": min(page, pages), "pages": pages, "total": total,
     })
 
