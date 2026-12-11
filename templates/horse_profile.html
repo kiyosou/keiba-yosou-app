@@ -4,7 +4,7 @@
 <h1>{{ horse_name }} の戦績</h1>
 {% if history %}
 <table>
-    <tr><th>出走歴</th><th>レース</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th></tr>
+    <tr><th>出走歴</th><th>レース</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th><th>人気</th><th>着順</th></tr>
     {% for h in history %}
     <tr>
         <td>{{ "今走" if loop.index == 1 else (loop.index0 == 1 and "前走" or (loop.index0|string + "走前")) }}</td>
@@ -13,6 +13,8 @@
         <td>{{ h.memo_tag }}</td>
         <td>{{ h.score if h.score is not none else "-" }}</td>
         <td>{{ h.odds }}</td>
+        <td>{{ h.ninki or "-" }}</td>
+        <td class="{{ 'finish-top' if h.finish and h.finish <= 3 else '' }}">{{ h.finish if h.finish and h.finish < 90 else "-" }}</td>
     </tr>
     {% endfor %}
 </table>

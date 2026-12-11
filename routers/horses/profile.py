@@ -43,6 +43,41 @@ def _style(h, race_date: str, idx: dict) -> str:
     return "不明"
 
 
+def _finish_and_pop(session, rows) -> tuple[dict, dict]:
+    """出走歴の着順と人気をまとめて読む。
+    着順: (レースid, 馬名) → 着順(結果が無ければ、結果入力の1〜3着だけ)。
+    人気: 馬のid → 人気(オッズ取り込みの人気。無ければ、そのレースの単勝オッズの低い順)。"""
+    from models import ActualResult, RaceResult
+    from rating_models import HorseLive
+    race_ids = list({h.race_id for h, _ in rows})
+    horse_ids = [h.id for h, _ in rows]
+    if not race_ids:
+        return {}, {}
+    finishes = {(a.race_id, a.horse_name): a.finish_position
+                for a in session.exec(select(ActualResult).where(ActualResult.race_id.in_(race_ids))).all()}
+    have = {rid for rid, _ in finishes}
+    for rr in session.exec(select(RaceResult).where(RaceResult.race_id.in_(race_ids))).all():
+        if rr.race_id not in have:
+            for pos, nm in ((1, rr.first_place), (2, rr.second_place), (3, rr.third_place)):
+                if nm:
+                    finishes[(rr.race_id, nm)] = pos
+    pops = {hl.horse_id: hl.popularity
+            for hl in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(horse_ids))).all()
+            if hl.popularity}
+    missing = {h.race_id for h, _ in rows if h.id not in pops and h.odds}
+    if missing:
+        by_race = {}
+        for hid, rid, odds in session.exec(select(Horse.id, Horse.race_id, Horse.odds)
+                                           .where(Horse.race_id.in_(list(missing)))).all():
+            if odds:
+                by_race.setdefault(rid, []).append((odds, hid))
+        for lst in by_race.values():
+            lst.sort()
+            for i, (_, hid) in enumerate(lst, start=1):
+                pops.setdefault(hid, i)
+    return finishes, pops
+
+
 def _histories(session, names: list[str]) -> dict:
     """馬名 → 出走歴(新しい順)。スコアは今の設定でのレーティング。まとめて読む。"""
     if not names:
@@ -51,12 +86,14 @@ def _histories(session, names: list[str]) -> dict:
                         .where(Horse.name.in_(names))).all()
     totals = _ratings_for(session, [r for _, r in rows])
     idx = _style_index(session)
+    finishes, pops = _finish_and_pop(session, rows)
     out = {n: [] for n in names}
     for h, race in rows:
         out[h.name].append({
             "race_id": h.race_id, "race_label": race_label(race), "race_date": race.date,
             "running_style": _style(h, race.date, idx), "memo_tag": h.memo_tag,
             "score": totals.get(h.id), "odds": h.odds,
+            "finish": finishes.get((h.race_id, h.name)), "ninki": pops.get(h.id),
         })
     for lst in out.values():
         lst.sort(key=lambda x: x["race_date"], reverse=True)
