@@ -232,10 +232,10 @@
 </script>
 
 <div class="card bet-card" id="my-bets">
-    <h2>買い目(AI と 自分)</h2>
+    <h2>買い目{% if read_only %}(AI){% else %}(AI と 自分){% endif %}</h2>
     <div class="bet-columns">
         <div class="bet-col">
-            <h3>AIの買い目 <span class="muted-text">(1点100円・<a class="btn-link small" href="/results/list?date={{ race.date }}&venue={{ race.venue }}">買い方を変える</a>)</span></h3>
+            <h3>AIの買い目 <span class="muted-text">(1点100円<span class="admin-only">・<a class="btn-link small" href="/results/list?date={{ race.date }}&venue={{ race.venue }}">買い方を変える</a></span>)</span></h3>
             {% if ai_list %}
             <ul class="ticket-list">
             {% for t in ai_list %}
@@ -253,7 +253,7 @@
             <p class="muted-text">新馬・障害はAIの買い目を出しません。</p>
             {% endif %}
         </div>
-        <div class="bet-col">
+        <div class="bet-col admin-only">
             <h3>自分の買い目</h3>
             {% if my_list %}
             <ul class="ticket-list">

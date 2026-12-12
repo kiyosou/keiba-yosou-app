@@ -29,7 +29,8 @@
 {% if items %}
 <div class="race-chips">
     {% for item in items %}
-    <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}" href="/rating/race/{{ item.race.id }}">
+    {% set rg = grade_of(item.race.race_name) %}
+    <a class="race-chip{% if not item.has_data %} race-chip-nodata{% endif %}{% if rg %} grade-row grade-row-{{ rg.key }}{% endif %}" href="/rating/race/{{ item.race.id }}">
         <span class="race-chip-no">{{ item.race.race_number }}R</span>
         {% if item.cls %}<span class="cls-mark cls-{{ item.cls.key }}" title="{{ item.cls.label }}: {{ item.cls.reason }}">{{ item.cls.mark }}</span>{% endif %}
         <span>{{ strip_grade(item.race.race_name) }}{% set g = grade_of(item.race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</span>

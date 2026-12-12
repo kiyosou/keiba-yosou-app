@@ -6,7 +6,7 @@
 <div class="venue-tabs">
     <a href="/results/stats?src=fixed" class="{% if src == 'fixed' %}current{% endif %}">AI(予想を固定)</a>
     <a href="/results/stats?src=now" class="{% if src == 'now' %}current{% endif %}">AI(今の設定)</a>
-    <a href="/results/stats?src=me" class="{% if src == 'me' %}current{% endif %}">自分</a>
+    <a href="/results/stats?src=me" class="admin-only {% if src == 'me' %}current{% endif %}">自分</a>
 </div>
 
 {% macro cell(t, link=false) -%}

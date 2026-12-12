@@ -1034,3 +1034,28 @@ h1 .grade-tag { font-size: 0.6em; }
 .grade-tag.grade-g2 { background: #d32f2f; color: #ffffff; border-color: #a31515; }  /* GII: 赤 */
 .grade-tag.grade-g3 { background: #2e7d32; color: #ffffff; border-color: #1b5e20; }  /* GIII: 緑 */
 .grade-tag.grade-l  { background: #1565c0; color: #ffffff; border-color: #0d47a1; }  /* リステッド: 青 */
+
+/* 重賞・リステッドのレースは、枠全体を薄い格付けの色でふち取る(左の緑の線はそのまま) */
+.grade-row { border-width: 4px; border-left-width: 5px; }
+.grade-row.grade-row-g1 { border-top-color: #e9bf2e; border-right-color: #e9bf2e; border-bottom-color: #e9bf2e; box-shadow: 0 0 0 4px #fbeab4; background: #fffcf0; }
+.grade-row.grade-row-g2 { border-top-color: #e57373; border-right-color: #e57373; border-bottom-color: #e57373; box-shadow: 0 0 0 4px #fbd9d9; background: #fff8f8; }
+.grade-row.grade-row-g3 { border-top-color: #7cbf7f; border-right-color: #7cbf7f; border-bottom-color: #7cbf7f; box-shadow: 0 0 0 4px #d9efda; background: #f7fcf7; }
+.grade-row.grade-row-l  { border-top-color: #6fa9eb; border-right-color: #6fa9eb; border-bottom-color: #6fa9eb; box-shadow: 0 0 0 4px #d7e7fb; background: #f6faff; }
+.race-list li.grade-row { margin: 6px 4px; }   /* ふちが隣の行に重ならないように */
+
+/* ===== 見るだけモード(公開用): 管理用のメニュー・ボタン・入力を隠す ===== */
+body.read-only .admin-only,
+body.read-only form[method="post" i]:not(.report-form),
+body.read-only .btn-edit,
+body.read-only .act-pair,
+body.read-only a[href^="/day-import"], body.read-only a[href^="/races/add"], body.read-only a[href^="/horses/new"],
+body.read-only a[href^="/standard-times/import"], body.read-only a[href^="/rating/settings"], body.read-only a[href^="/rating/learn"],
+body.read-only a[href^="/favorites"], body.read-only a[href$="/edit"],
+body.read-only .rec-table th:nth-child(4), body.read-only .rec-table td:nth-child(4),
+body.read-only .results-table th:last-child, body.read-only .results-table td:last-child { display: none !important; }
+.ro-notice { background: #fff4e5; border: 1px solid #f3cf8a; padding: 0.6rem 1rem; border-radius: 6px; }
+.site-footer { margin-top: 3rem; padding: 1rem 0; border-top: 1px solid var(--border); display: flex; gap: 1rem;
+               justify-content: flex-end; font-size: 0.85rem; color: var(--text-muted); }
+.report-form { display: flex; flex-direction: column; gap: 0.8rem; max-width: 640px; }
+.report-form label { display: flex; flex-direction: column; gap: 0.3rem; }
+.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }

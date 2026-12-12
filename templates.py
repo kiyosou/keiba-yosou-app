@@ -10,3 +10,8 @@ templates.env.globals["pick_waku"] = pick_waku
 from race_class import grade_of, GRADE_RE  # noqa: E402
 templates.env.globals["grade_of"] = grade_of
 templates.env.globals["strip_grade"] = lambda name: GRADE_RE.sub("", name or "")
+
+# 見るだけモード(公開用)かどうか。base.html で <body class="read-only"> にして、ボタンなどを隠す
+import site_mode  # noqa: E402
+templates.env.globals["read_only"] = site_mode.READ_ONLY
+templates.env.globals["mail_ready"] = site_mode.mail_ready   # メールの設定があるときだけ「不具合を報告する」を出す

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}不具合の報告{% endblock %}
+{% block content %}
+<h1>不具合の報告</h1>
+{% if sent == 1 %}<p class="stat-hit">送りました。ありがとうございます。</p>
+{% elif sent == 2 %}<p class="error-message">短い時間にたくさん送られたので、少し時間をおいてください。</p>{% endif %}
+{% if not mail_ready %}<p class="muted-text">(いまは送信の設定がされていないので、送っても作者に届きません)</p>{% endif %}
+<form action="/report" method="post" class="report-form">
+    <label>お名前(なくても大丈夫)<input type="text" name="name" maxlength="50"></label>
+    <label>どの画面で(わかれば)<input type="text" name="page" value="{{ page }}" maxlength="300"></label>
+    <label>どんなことが起きたか<textarea name="message" rows="6" maxlength="3000" required placeholder="例: レース一覧で12/13を選ぶとエラーになる"></textarea></label>
+    <input type="text" name="website" class="hp-field" tabindex="-1" autocomplete="off">
+    <button type="submit">送る</button>
+</form>
+{% endblock %}

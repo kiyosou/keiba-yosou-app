@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body{% if read_only %} class="read-only"{% endif %}>
 <div class="app-layout">
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-head">
@@ -31,7 +31,7 @@
                     </form>
                 </div>
 
-                <div class="side-section">
+                <div class="side-section admin-only">
                     <div class="side-caption">登録</div>
                     <a href="/day-import" class="side-item">データ取り込み</a>
                     <div class="side-fly">
@@ -48,7 +48,7 @@
                     <a href="/races" class="side-item">レース一覧</a>
                     <a href="/rating" class="side-item">レーティング</a>
                     <a href="/horses" class="side-item">馬一覧</a>
-                    <a href="/favorites" class="side-item">お気に入り馬</a>
+                    <a href="/favorites" class="side-item admin-only">お気に入り馬</a>
                 </div>
 
                 <div class="side-section">
@@ -61,7 +61,7 @@
 
                 <div class="side-section">
                     <div class="side-caption">設定・確認</div>
-                    <div class="side-fly">
+                    <div class="side-fly admin-only">
                         <button type="button" class="side-item fly-toggle">基準タイム ›</button>
                         <div class="fly-panel">
                             <a href="/standard-times">一覧</a>
@@ -71,7 +71,7 @@
                     <a href="/rating/check" class="side-item">大敗確認</a>
                 </div>
 
-                <div class="side-section">
+                <div class="side-section admin-only">
                     <div class="side-caption">学習</div>
                     <a href="/rating/settings" class="side-item">ルール設定</a>
                     <a href="/rating/learn" class="side-item">加減点学習</a>
@@ -84,7 +84,12 @@
         <nav class="quick-bar">
             <button type="button" class="quick-back" onclick="if (history.length > 1) { history.back(); } else { location.href='/'; }">← 戻る</button>
         </nav>
+        {% if read_only and request.query_params.get("ro") %}<p class="ro-notice">見るだけモードなので、その画面は開けません。</p>{% endif %}
         {% block content %}{% endblock %}
+        <footer class="site-footer">
+            {% if read_only %}<span>見るだけモードで公開中</span>{% endif %}
+            {% if mail_ready() %}<a href="/report?page={{ request.url.path|urlencode }}">不具合を報告する</a>{% endif %}
+        </footer>
     </div>
 </div>
 <script>
