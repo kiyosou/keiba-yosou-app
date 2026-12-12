@@ -12,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from sqlmodel import select, delete
 
 from models import Race, Horse
-from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual, HorseLive, PastRunNote, RaceCourse, HorseStable
+from rating_models import RaceInfo, HorseEntry, PastRun, RatingManual, HorseLive, PastRunNote, RaceCourse, HorseStable, RaceTime
 from run_store import existing_runs, upsert_runs, save_master, load_masters
 from templates import templates
 from parsing import age_category_from_sex_age, infer_class
@@ -211,6 +211,7 @@ def _preload_day(session, day: dict) -> dict:
         "horses": horses,
         "infos": {i.race_id: i for i in session.exec(select(RaceInfo).where(RaceInfo.race_id.in_(ids))).all()},
         "courses": {c.race_id: c for c in session.exec(select(RaceCourse).where(RaceCourse.race_id.in_(ids))).all()},
+        "times": {t.race_id: t for t in session.exec(select(RaceTime).where(RaceTime.race_id.in_(ids))).all()},
         "entries": {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(hids))).all()},
         "stables": {x.horse_id: x for x in session.exec(select(HorseStable).where(HorseStable.horse_id.in_(hids))).all()},
         "masters": load_masters(session, names),
@@ -296,6 +297,14 @@ def _import_day(session, job: dict, group: dict, day: dict, overwrite: bool, sta
                 rc = rc or RaceCourse(race_id=race.id)
                 rc.inout = r["inout"]
                 session.add(rc)
+
+        if r.get("post_time"):
+            rt = cache["times"].get(race.id)
+            if rt is None or rt.post_time != r["post_time"]:
+                rt = rt or RaceTime(race_id=race.id)
+                rt.post_time = r["post_time"]
+                session.add(rt)
+                cache["times"][race.id] = rt
 
         known = cache["known"]      # 走りの記録(この日の馬の分をまとめて読んである)
 

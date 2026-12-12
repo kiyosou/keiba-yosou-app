@@ -105,6 +105,12 @@ class RaceCourse(SQLModel, table=True):
     inout: str = ""
 
 
+class RaceTime(SQLModel, table=True):
+    """レースの発走時刻(例 "09:50")。JRAの出馬表から取り込む。"""
+    race_id: int = Field(primary_key=True)
+    post_time: str = ""
+
+
 class HorseStable(SQLModel, table=True):
     """出走馬の所属(美浦 = 関東馬 / 栗東 = 関西馬)。"""
     horse_id: int = Field(primary_key=True)

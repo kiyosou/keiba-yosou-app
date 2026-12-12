@@ -30,7 +30,9 @@
       const dist = (q('.race_title').match(/コース：([\d,]+)/) || [])[1]?.replace(/,/g, '') || '';
       const detail = q('.detail'); const surf = /ダート/.test(detail.split('→')[0]) ? 'ダート' : '芝';
       const io = /外/.test(detail) ? '外' : (/内/.test(detail) ? '内' : '');
-      lines.push(`R|${no}|${name}|${T(cat + ' ' + cls)}|${surf}|${dist}||${io}`); nRaces++;
+      const tm = (q('.cell.time').match(/(\d{1,2})時(\d{2})分/) || []);          // 発走時刻(例: 9時50分 → 09:50)
+      const post = tm[1] ? `${tm[1].padStart(2, '0')}:${tm[2]}` : '';
+      lines.push(`R|${no}|${name}|${T(cat + ' ' + cls)}|${surf}|${dist}||${io}|${post}`); nRaces++;
       const rows = [];
       for (const tr of d.querySelectorAll('table tbody tr')) {
         const horse = tr.querySelector('td.horse'); if (!horse) continue;

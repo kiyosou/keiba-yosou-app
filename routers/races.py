@@ -74,10 +74,14 @@ def races_by_date(request: Request, date: str, venue: str = ""):
         import race_class as RCL
         skip = unrated_race_ids(session)
         classes, _ = race_classes(session, [r for r in selected if r.id not in skip])
+        from rating_models import RaceTime
+        times = {t.race_id: t.post_time for t in session.exec(
+            select(RaceTime).where(RaceTime.race_id.in_([r.id for r in selected] or [-1]))).all()}
         race_list = [{"id": r.id, "number": r.race_number,
                       # 日付と競馬場は画面の上で選んでいるので、レース番号・レース名・コースだけ
                       "label": f"{r.race_number}R {RCL.GRADE_RE.sub('', r.race_name or '')}({r.surface}{r.distance}m)",
-                      "cls": classes.get(r.id), "grade": RCL.grade_of(r.race_name)} for r in selected]
+                      "cls": classes.get(r.id), "grade": RCL.grade_of(r.race_name),
+                      "post_time": times.get(r.id, "")} for r in selected]
 
         bias = session.exec(
             select(TrackBias).where(TrackBias.date == date, TrackBias.venue == venue)

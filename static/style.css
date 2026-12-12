@@ -1059,3 +1059,6 @@ body.read-only .results-table th:last-child, body.read-only .results-table td:la
 .report-form { display: flex; flex-direction: column; gap: 0.8rem; max-width: 640px; }
 .report-form label { display: flex; flex-direction: column; gap: 0.3rem; }
 .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+/* レース一覧: 発走時刻(幅をそろえて、レース名の位置がずれないように) */
+.post-time { display: inline-block; width: 3.4rem; flex: none; font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 0.9em; }
