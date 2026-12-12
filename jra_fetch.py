@@ -49,3 +49,25 @@ def run_jra_entries(job: dict, session, days: list, date: str):
         "status": f"{path.name}: {'・'.join(d['venue'] for d in parsed)} {job['total_races']}レース(オッズあり {n_odds}レース)",
         "horses": []}]})
     run_entries(job, session, parsed, True)
+
+
+def jra_result_file(date: str) -> Path:
+    return data_dir() / "結果つき過去レース" / f"結果_{date.replace('-', '')}_JRA.txt"
+
+
+def run_jra_results(job: dict, session, days: list, date: str):
+    """保存してあるJRAの結果・払戻金のファイル(Claude がJRAのレース結果から作ったもの)を、いつもの結果の取り込みに渡す。"""
+    from import_common import parse_sources
+    from routers.import_results import run_results
+    path = jra_result_file(date)
+    job["day_label"] = f"{date} JRAの結果"
+    if not path.exists():
+        raise RuntimeError(f"{path} がありません。先にJRAの結果を集めて保存してください")
+    parsed, errors = parse_sources([(path.name, path.read_text(encoding="utf-8"))])
+    use = [d for d in parsed if d["finishes"] or d["payouts"]]
+    if not use:
+        raise RuntimeError(f"{path.name} に結果がありません")
+    job["errors"] += errors
+    job["total_horses"] = sum(len(d["finishes"]) for d in use)
+    job["total_races"] = len({(d["venue"], f["race"]) for d in use for f in d["finishes"]})
+    run_results(job, session, use)

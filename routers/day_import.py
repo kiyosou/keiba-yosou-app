@@ -20,7 +20,8 @@ KIND_LABELS = {"entries": "出走表", "results": "結果"}
 @router.get("/day-import")
 def day_import_menu(request: Request, error: str = ""):
     tomorrow = (_date.today() + timedelta(days=1)).isoformat()
-    return templates.TemplateResponse("day_import.html", {"request": request, "tomorrow": tomorrow, "error": error})
+    return templates.TemplateResponse("day_import.html", {"request": request, "tomorrow": tomorrow,
+                                                          "today": _date.today().isoformat(), "error": error})
 
 
 @router.post("/day-import/jra-entries")
@@ -32,6 +33,18 @@ def day_import_jra(date: str = Form("")):
     except ValueError:
         return RedirectResponse("/day-import?error=日付を選んでください", status_code=303)
     job_id = start_job("entries", [], [], 0, 0, jra_fetch.run_jra_entries, date)
+    return RedirectResponse(f"/day-import/progress/{job_id}", status_code=303)
+
+
+@router.post("/day-import/jra-results")
+def day_import_jra_results(date: str = Form("")):
+    """保存してあるJRAの結果(データ/結果つき過去レース/結果_YYYYMMDD_JRA.txt)を取り込む。"""
+    import jra_fetch
+    try:
+        _date.fromisoformat(date)
+    except ValueError:
+        return RedirectResponse("/day-import?error=日付を選んでください", status_code=303)
+    job_id = start_job("results", [], [], 0, 0, jra_fetch.run_jra_results, date)
     return RedirectResponse(f"/day-import/progress/{job_id}", status_code=303)
 
 

@@ -75,7 +75,8 @@ def races_by_date(request: Request, date: str, venue: str = ""):
         skip = unrated_race_ids(session)
         classes, _ = race_classes(session, [r for r in selected if r.id not in skip])
         race_list = [{"id": r.id, "number": r.race_number,
-                      "label": race_label(r).replace(r.race_name, RCL.GRADE_RE.sub("", r.race_name)),
+                      # 日付と競馬場は画面の上で選んでいるので、レース番号・レース名・コースだけ
+                      "label": f"{r.race_number}R {RCL.GRADE_RE.sub('', r.race_name or '')}({r.surface}{r.distance}m)",
                       "cls": classes.get(r.id), "grade": RCL.grade_of(r.race_name)} for r in selected]
 
         bias = session.exec(

@@ -19,4 +19,14 @@
     <p class="muted-text">「データ/出走表/出走表_日付_JRA.txt」(Claude がJRAの出馬表から作ったファイル)を、上書きで取り込みます。
         枠順はふつうレース前日の10時すぎ(GIは金曜9時すぎ)に出ます。</p>
 </div>
+
+<div class="card jra-card">
+    <h2>保存したJRAの結果を取り込む</h2>
+    <form action="/day-import/jra-results" method="post"
+          onsubmit="this.querySelector('button').textContent='取り込んでいます…'; this.querySelector('button').disabled=true;">
+        <label>レースの日 <input type="date" name="date" value="{{ today }}" required></label>
+        <button type="submit">取り込む</button>
+    </form>
+    <p class="muted-text">「データ/結果つき過去レース/結果_日付_JRA.txt」(Claude がJRAのレース結果から作ったファイル)の着順と払戻金を取り込みます。</p>
+</div>
 {% endblock %}
