@@ -1062,3 +1062,63 @@ body.read-only .results-table th:last-child, body.read-only .results-table td:la
 
 /* レース一覧: 発走時刻(幅をそろえて、レース名の位置がずれないように) */
 .post-time { display: inline-block; width: 3.4rem; flex: none; font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 0.9em; }
+
+/* ===== ホーム(今日のダッシュボード) ===== */
+.hm { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+.hm-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; border-bottom: 3px solid var(--gold); padding-bottom: 14px; }
+.hm-title { margin: 0; font-size: 2.1rem; border: none; padding: 0; }
+.hm-sub { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+.hm-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.hm-ghost-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); text-decoration: none; font-weight: 700; font-size: 0.9rem; color: var(--turf); }
+.hm-cols { display: flex; flex-wrap: wrap; gap: 24px; }
+.hm-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+.hm-side { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+.hm-next { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 22px 26px; border-radius: 14px; background: var(--turf); color: #fff; text-decoration: none; }
+.hm-next:hover { background: var(--turf-dark); color: #fff; text-decoration: none; }
+.hm-next-time { display: flex; flex-direction: column; gap: 2px; min-width: 120px; }
+.hm-next-cap { font-size: 0.8rem; color: #CFE3D6; }
+.hm-next-clock { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.hm-next-until { font-size: 0.9rem; color: #F1D77C; font-weight: 700; }
+.hm-next-body { flex: 1 1 280px; display: flex; flex-direction: column; gap: 6px; }
+.hm-next-name { font-size: 1.35rem; font-weight: 700; }
+.hm-next-meta { font-size: 0.85rem; color: #CFE3D6; }
+.hm-next-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: var(--gold); color: #22281F; font-weight: 700; }
+.hm-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
+.hm-card h2 { margin: 0; font-size: 1.3rem; color: var(--turf); border: none; padding: 0; }
+.hm-card-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.hm-card-head a, .hm-card > a { font-size: 0.9rem; font-weight: 700; }
+.hm-race { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--border); text-decoration: none; color: var(--text); }
+.hm-race:hover { background: #FAFBF8; text-decoration: none; }
+.hm-race-g1 { border: 3px solid #E9BF2E; background: #FFFCF0; }
+.hm-race-g2 { border: 3px solid #E57373; background: #FFF8F8; }
+.hm-race-g3 { border: 3px solid #7CBF7F; background: #F7FCF7; }
+.hm-race-l  { border: 3px solid #6FA9EB; background: #F6FAFF; }
+.hm-race-time { width: 3.4rem; flex: none; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.hm-race-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hm-race-name { font-weight: 700; }
+.hm-race-meta { font-size: 0.82rem; color: var(--text-muted); }
+.hm-cls { flex: none; padding: 3px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; border: 1px solid transparent; }
+.hm-cls-teppan { background: #CFD8DC; color: #263238; border-color: #B0BEC5; }
+.hm-cls-mimi { background: #FFF1A8; color: #6B5300; border-color: #F2D65C; }
+.hm-cls-haran { background: #CFE6FF; color: #0D3C73; border-color: #9CC8F5; }
+.hm-cls-tenkai { background: #D6EFD2; color: #1B5E20; border-color: #A9D8A1; }
+.hm-cls-konsen { background: #EAD9F6; color: #4A1F6B; border-color: #CFB0E6; }
+.hm-cls-miokuri, .hm-cls-nodata { background: #FFFFFF; color: var(--text-muted); border-color: var(--border); }
+.hm-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; }
+.hm-count { padding: 12px; border-radius: 10px; text-align: center; border: 1px solid transparent; }
+.hm-count-label { font-size: 0.8rem; font-weight: 700; }
+.hm-count-num { font-size: 1.6rem; font-weight: 700; color: var(--text); }
+.hm-rate { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.hm-rate-num { font-size: 2.6rem; font-weight: 700; color: var(--turf); }
+.hm-mini { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.hm-mini > div { padding: 10px 12px; border-radius: 10px; background: var(--bg); }
+.hm-mini-label { font-size: 0.75rem; color: var(--text-muted); }
+.hm-mini-num { font-size: 1.35rem; font-weight: 700; }
+.hm-menu a { display: flex; align-items: center; min-height: 48px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border); text-decoration: none; font-weight: 700; color: var(--turf); }
+.hm-menu a.hm-menu-main { background: var(--turf); color: #fff; border-color: var(--turf); }
+@media (max-width: 640px) {
+  .hm-title { font-size: 1.7rem; }
+  .hm-next { padding: 16px; gap: 10px; }
+  .hm-next-clock { font-size: 1.9rem; }
+  .hm-race { gap: 10px; padding: 10px 12px; }
+}

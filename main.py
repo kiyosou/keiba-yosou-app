@@ -119,7 +119,13 @@ def db_unreachable(request: Request, exc: OperationalError):
 
 @app.get("/")
 def home(request: Request):
-    return templates.TemplateResponse("home.html", {"request": request})
+    """ホーム: 今日(無ければ次の開催日)のダッシュボード。"""
+    import home_data
+    from sqlmodel import Session as _S
+    from database import engine
+    with _S(engine) as session:
+        d = home_data.build(session)
+    return templates.TemplateResponse("home.html", {"request": request, "d": d})
 
 app.include_router(races.router)
 app.include_router(horses.router)

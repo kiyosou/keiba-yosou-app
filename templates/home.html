@@ -1,39 +1,98 @@
 {% extends "base.html" %}
 {% block title %}競馬予想アプリ - ホーム{% endblock %}
 {% block content %}
+{% set cls_text = {"teppan": "鉄板", "mimi": "妙味", "haran": "波乱", "tenkai": "展開", "konsen": "混戦", "miokuri": "見送り", "nodata": "データ不足"} %}
+{% set pace_text = {"high": "ハイ", "solo": "単騎", "slow": "スロー"} %}
+<div class="hm">
+{% if not d.date %}
 <h1>競馬予想アプリ</h1>
+<p class="empty-message">まだレースのデータがありません。<a href="/day-import">データを取り込む</a>ところから始めてください。</p>
+{% else %}
+<header class="hm-head">
+    <div>
+        <p class="hm-sub">{{ d.label }} ・ {{ d.venues|join(" ・ ") }}</p>
+        <h1 class="hm-title">{% if d.is_today %}今日の競馬{% else %}次の開催{% endif %}</h1>
+    </div>
+    <div class="hm-head-right">
+        {% if d.updated %}<span class="hm-sub">オッズ {{ d.updated }} 更新</span>{% endif %}
+        <a class="hm-ghost-btn" href="/day-import">データを取り込む</a>
+    </div>
+</header>
 
-<div class="home-menu">
-    <div class="home-register">
-        <button type="button" class="home-button" id="register-toggle" aria-expanded="false" aria-controls="register-menu">
-            登録する <span class="home-arrow">▾</span>
-        </button>
-        <div class="home-slide" id="register-menu">
-            <div class="home-sub">
-                <a class="home-sub-button" href="/day-import/entries">出走表・オッズを取り込む</a>
-                <a class="home-sub-button" href="/day-import/results">結果を取り込む</a>
-                <a class="home-sub-button" href="/standard-times/import">基準タイムを登録する</a>
-                <a class="home-sub-button minor" href="/races/add">レースを手で登録する</a>
-                <a class="home-sub-button minor" href="/horses/new">馬データを手で登録する</a>
-            </div>
+<div class="hm-cols">
+<section class="hm-main">
+    {% if d.next %}
+    {% set n = d.next %}
+    <a class="hm-next" href="/rating/race/{{ n.id }}">
+        <div class="hm-next-time">
+            <span class="hm-next-cap">次のレース</span>
+            <span class="hm-next-clock">{{ n.post_time }}</span>
+            <span class="hm-next-until">{{ n.until }}</span>
+        </div>
+        <div class="hm-next-body">
+            <span class="hm-next-name">{{ n.venue }} {{ n.number }}R {{ n.name }}
+                {% if n.grade %}<span class="grade-tag grade-{{ n.grade.key }}">{{ n.grade.label }}</span>{% endif %}</span>
+            <span class="hm-next-meta">{{ n.course }}{% if n.top %} ・ ペース予想 {{ pace_text.get(n.pace, "ミドル") }}{% endif %}{% if n.cls %} ・ {{ cls_text[n.cls.key] }}{% endif %}</span>
+            {% if n.top %}<span>AIの1位: <b>{{ n.top.umaban }} {{ n.top.name }}</b>{% if n.top.ninki %} {{ n.top.ninki }}番人気{% endif %}{% if n.top.odds %} {{ n.top.odds }}倍{% endif %}</span>{% endif %}
+        </div>
+        <span class="hm-next-btn">予想を見る</span>
+    </a>
+    {% endif %}
+
+    <div class="hm-card">
+        <div class="hm-card-head">
+            <h2>{% if d.is_today %}今日の{% endif %}注目レース</h2>
+            <a href="/races/{{ d.date }}">{{ d["items"]|length }}レースをすべて見る</a>
+        </div>
+        {% for i in d.notable %}
+        <a class="hm-race{% if i.grade %} hm-race-{{ i.grade.key }}{% endif %}" href="/rating/race/{{ i.id }}">
+            <span class="hm-race-time">{{ i.post_time }}</span>
+            <span class="hm-race-body">
+                <span class="hm-race-name">{{ i.venue }} {{ i.number }}R {{ i.name }}
+                    {% if i.grade %}<span class="grade-tag grade-{{ i.grade.key }}">{{ i.grade.label }}</span>{% endif %}</span>
+                <span class="hm-race-meta">{{ i.course }}{% if i.top %} ・ AIの1位が{% if i.top.ninki %}{{ i.top.ninki }}番人気{% endif %}{% if i.top.odds %} {{ i.top.odds }}倍{% endif %}{% endif %}</span>
+            </span>
+            {% if i.cls %}<span class="hm-cls hm-cls-{{ i.cls.key }}">{{ cls_text[i.cls.key] }}</span>{% endif %}
+        </a>
+        {% else %}
+        <p class="muted-text">注目のレースはありません。</p>
+        {% endfor %}
+    </div>
+
+    <div class="hm-card">
+        <h2>{% if d.is_today %}今日の{% endif %}レースの内わけ</h2>
+        <div class="hm-counts">
+            {% for k, label, c in d.cls_meta %}
+            <div class="hm-count hm-cls-{{ k }}"><div class="hm-count-label">{{ label }}</div><div class="hm-count-num">{{ c }}</div></div>
+            {% endfor %}
         </div>
     </div>
-    <a class="home-button" href="/races">レースを見る</a>
-    <a class="home-button" href="/rating">レーティングを見る</a>
-    <a class="home-button" href="/results/stats">的中率を見る</a>
-</div>
+</section>
 
-<script>
-    // 「登録する」を押すと、下からメニューがスライドして出てくる
-    (function () {
-        const btn = document.getElementById('register-toggle');
-        const menu = document.getElementById('register-menu');
-        btn.addEventListener('click', function () {
-            const open = menu.classList.toggle('open');
-            btn.classList.toggle('open', open);
-            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-            menu.style.maxHeight = open ? menu.scrollHeight + 'px' : '0px';
-        });
-    })();
-</script>
+<aside class="hm-side">
+    {% if d.prev %}
+    {% set p = d.prev %}
+    <div class="hm-card">
+        <h2>{{ p.label }}のAIの成績</h2>
+        <div class="hm-rate"><span class="hm-rate-num">{{ p.rate }}%</span>
+            <span class="hm-sub">回収率 {{ "{:,}".format(p.invest) }}円 → {{ "{:,}".format(p.return) }}円</span></div>
+        <div class="hm-mini">
+            <div><div class="hm-mini-label">1位が1着</div><div class="hm-mini-num">{{ p.win_rate if p.win_rate is not none else "-" }}%</div></div>
+            <div><div class="hm-mini-label">1位が3着以内</div><div class="hm-mini-num">{{ p.top3_rate if p.top3_rate is not none else "-" }}%</div></div>
+        </div>
+        <p class="hm-sub">{{ p.races }}レース・記録した予想で計算</p>
+        <a href="/results/stats">的中率をくわしく見る</a>
+    </div>
+    {% endif %}
+    <nav class="hm-card hm-menu" aria-label="メニュー">
+        <h2>メニュー</h2>
+        <a class="hm-menu-main" href="/races/{{ d.date }}">レースを見る</a>
+        <a href="/rating?date={{ d.date }}">レーティングを見る</a>
+        <a href="/horses">馬を探す</a>
+        <a href="/results/stats">的中率を見る</a>
+    </nav>
+</aside>
+</div>
+{% endif %}
+</div>
 {% endblock %}
