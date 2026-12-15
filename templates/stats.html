@@ -43,48 +43,14 @@
 </div>
 
 <h2>条件ごとの的中率{% if src == 'fixed' %}(予想を固定したレース){% elif src == 'now' %}(今の設定で全レース){% else %}(自分の買い目){% endif %}</h2>
+<p class="kind-tabs">買い方:
+{% for k in ["単勝", "馬連"] %}{% if k == kind %}<strong class="kind-tab kind-tab-on">{{ k }}</strong>{% else %}<a class="kind-tab" href="/results/stats?src={{ src }}&kind={{ k|urlencode }}">{{ k }}</a>{% endif %}{% endfor %}
+{% if src != 'me' %}<a class="kind-tab kind-tab-more" href="/results/bets?src={{ src }}">ほかの買い目を試す →</a>{% endif %}
+</p>
 {% if src != 'me' %}
-<p class="muted-text">単勝 {{ bets.win }}位を1点100円で買ったとき。(馬連などほかの買い方は、あとで切りかえて見られるようにする予定)</p>
+<p class="muted-text">1点100円。{% if kind == '単勝' %}単勝 {{ bets.win }}位。{% else %}馬連 {{ bets.umaren_a }}位 - {{ bets.umaren_b }}位(買い方の設定どおり)。{% endif %}</p>
 {% endif %}
-{% if src == 'fixed' and n_fixed == 0 %}
-<p class="empty-message">予想を固定したレースがまだありません。上のタブの「AI(今の設定)」で見るか、「今の設定で固定する」を押してください。</p>
-{% endif %}
-{% if not now_ready %}
-<p class="empty-message">今の設定での計算がまだです。 <a class="btn-link small" href="/results/stats?src=now&full=1" onclick="this.textContent='計算しています…(1分ほど)'">計算する</a></p>
-{% endif %}
-
-{% macro pct(v) -%}{{ "%.1f"|format(v) ~ "%" if v is not none else "-" }}{%- endmacro %}
-{% macro rate(v) -%}{% if v is not none %}<strong class="{{ 'stat-hit' if v >= 100 }}">{{ v }}%</strong>{% else %}-{% endif %}{%- endmacro %}
-
-{% for t in tables %}
-{% if t.rows %}
-<h3>{{ t.name }}</h3>
-<div class="wide-table">
-<table class="stats-table">
-    <thead>
-        <tr><th rowspan="2" class="st-name"></th><th rowspan="2" class="st-sep">レース</th>
-            {% if src != 'me' %}<th class="st-sep">レーティング1位</th>{% endif %}
-            <th colspan="2" class="st-sep">単勝</th></tr>
-        <tr>{% if src != 'me' %}<th class="st-sep">3着内率</th>{% endif %}
-            <th class="st-sep">的中率</th><th>回収率</th></tr>
-    </thead>
-    <tbody>
-    {% for name, r in t.rows %}{% set kk = r.kinds["単勝"] %}
-        <tr>
-            <td class="st-name">{{ name }}</td>
-            <td class="num-cell st-sep">{{ r.races }}</td>
-            {% if src != 'me' %}<td class="num-cell st-sep">{{ pct(r.top1_in3_rate) }}</td>{% endif %}
-            <td class="num-cell st-sep">{{ pct(kk.hit_rate) }}<span class="course-n">{{ kk.hits }}/{{ kk.races }}</span></td>
-            <td class="num-cell">{{ rate(kk.rate) }}</td>
-        </tr>
-    {% endfor %}
-    </tbody>
-</table>
-</div>
-{% endif %}
-{% else %}
-<p class="empty-message">まだ数えられるレースがありません。</p>
-{% endfor %}
+{% include "_stat_tables.html" %}
 
 <p class="page-nav"><a href="/results/list">結果一覧を見る</a></p>
 {% endblock %}

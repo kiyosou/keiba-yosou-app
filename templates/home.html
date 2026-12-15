@@ -11,7 +11,8 @@
 <header class="hm-head">
     <div>
         <p class="hm-sub">{{ d.label }} ・ {{ d.venues|join(" ・ ") }}</p>
-        <h1 class="hm-title">{% if d.is_today %}今日の競馬{% else %}次の開催{% endif %}</h1>
+        <h1 class="hm-title">{% if d.is_today %}今日の競馬{% elif d.is_past %}前回の開催{% else %}次の開催{% endif %}</h1>
+        {% if d.is_past %}<p class="hm-sub">次の開催の出走表は、まだ入っていません</p>{% endif %}
     </div>
     <div class="hm-head-right">
         {% if d.updated %}<span class="hm-sub">オッズ {{ d.updated }} 更新</span>{% endif %}

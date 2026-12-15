@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
@@ -58,10 +59,13 @@ def add_result(
     return RedirectResponse(url="/results/input", status_code=303)
 
 @router.get("/results/stats")
-def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: int = -1):
+def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: int = -1, kind: str = "単勝",
+                  bk: str = "", l1: str = "", l2: str = "", l3: str = "", page: str = "stats"):
     """的中率: AIの予想(1位・買い方どおりの単勝・馬連)が、条件ごとにどれくらい当たっているか。
     src=fixed … 予想を固定したレース(あとで設定を変えても変わらない)
-    src=now … 今の設定で全レース(「計算する」を押して計算したとき) / src=me … 自分の買い目。"""
+    src=now … 今の設定で全レース(「計算する」を押して計算したとき) / src=me … 自分の買い目。
+    kind … 条件ごとの表で見る買い方。単勝 / 馬連(買い方の設定どおり) / custom(自分で作る買い目。AIの予想のときだけ)
+    bk, l1〜l3 … custom のときの券種と、1頭目〜3頭目のレーティングの順位(「1」「2,3」「2-6」など)。"""
     from rating_models import Payout, RaceInfo, MyBet
     from snapshot import load_snapshots
     from rating import class_key
@@ -71,7 +75,7 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         races = {r.id: r for r in session.exec(select(Race)).all()}
         conds = {ri.race_id: ri.condition for ri in session.exec(select(RaceInfo)).all()}
         pays: dict[int, dict] = {}
-        for p in session.exec(select(Payout).where(Payout.kind.in_(["単勝", "複勝", "馬連"]))).all():
+        for p in session.exec(select(Payout).where(Payout.kind.in_(["単勝", "複勝", "ワイド", "馬連", "馬単", "3連複", "3連単"]))).all():
             pays.setdefault(p.race_id, {})[(p.kind, p.combo)] = p.amount
         mine = load_my_bets(session, list(pays)) if src == "me" else {}
 
@@ -116,9 +120,30 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
     def dist_band(d):
         return "〜1400m" if d <= 1400 else ("1500〜1800m" if d <= 1800 else ("1900〜2200m" if d <= 2200 else "2300m〜"))
 
+    KINDS = ("単勝", "馬連", "custom")
+    if page == "bets":
+        # 買い目を試す画面: いつも自分で作る買い目。中身が無ければ初期の形
+        if src == "me":
+            src = "fixed"
+        if not custom_spec(bk, [l1, l2, l3]):
+            bk, l1, l2, l3 = "3連複", "1", "2,3", "2-6"
+        kind = "custom"
+    elif kind == "custom":
+        # 自分で作る買い目は「買い目を試す」画面で見る
+        q = urlencode({"src": src, "kind": "custom", "bk": bk, "l1": l1, "l2": l2, "l3": l3})
+        return RedirectResponse(f"/results/bets?{q}", status_code=303)
+    if kind not in KINDS or src == "me":
+        kind = "単勝" if kind not in ("単勝", "馬連") else kind
+    spec = custom_spec(bk, [l1, l2, l3]) if kind == "custom" else None
+    if kind == "custom" and not spec:
+        kind = "単勝"
+    if spec:
+        spec["preset"] = next((lb for lb, k, legs in BET_PRESETS
+                               if k == spec["kind"] and [parse_numbers(x) for x in legs] == spec["legs"]), "")
+
     def new_row():
         return {"races": 0, "top1_win": 0, "top1_in3": 0,
-                "kinds": {k: {"races": 0, "hits": 0, "invest": 0, "return": 0} for k in ("単勝", "馬連")}}
+                "kinds": {k: {"races": 0, "hits": 0, "invest": 0, "return": 0} for k in KINDS}}
 
     if src == "now":
         import app_cache as _ac
@@ -157,6 +182,7 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         if rid in rank_src:
             c = RCL.classify(rank_src[rid], odds_by_race.get(rid, {}))
             cls_key = f"{c['mark']} {c['label']}"
+        cust = custom_bet(ranking, pay, spec) if (spec and ranking) else None
         keys = {"全体": "全体", "レースの区分": cls_key, "競馬場": race.venue, "芝・ダート": "ダート" if race.surface.startswith("ダ") else "芝",
                 "距離": dist_band(race.distance or 0), "クラス": cls}
         for g, key in keys.items():
@@ -168,14 +194,21 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
                 top = str(ranking[0]["umaban"])
                 row["top1_win"] += 1 if top == winner else 0
                 row["top1_in3"] += 1 if top in places else 0
-            for kind, k in res["kinds"].items():
-                if kind not in row["kinds"]:
+            for kd, k in res["kinds"].items():
+                if kd not in row["kinds"]:
                     continue
-                kk = row["kinds"][kind]
+                kk = row["kinds"][kd]
                 kk["races"] += 1
                 kk["hits"] += 1 if k["hit"] else 0
                 kk["invest"] += k["invest"]
                 kk["return"] += k["return"]
+            if cust:
+                inv, ret = cust
+                kk = row["kinds"]["custom"]
+                kk["races"] += 1
+                kk["hits"] += 1 if ret else 0
+                kk["invest"] += inv
+                kk["return"] += ret
 
     def finish(row):
         n = row["races"]
@@ -194,12 +227,96 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
     for g, rows in groups.items():
         keys = [k for k in order.get(g, list(rows)) if k in rows]
         tables.append({"name": g, "rows": [(k, finish(rows[k])) for k in keys]})
-    return templates.TemplateResponse("stats.html", {
+    page_qs = ("&" + urlencode({"kind": "custom", "bk": bk, "l1": l1, "l2": l2, "l3": l3})) if page == "bets" else ""
+    return templates.TemplateResponse("bets_test.html" if page == "bets" else "stats.html", {
         "request": request, "tables": tables, "src": src, "n_unfrozen": n_unfrozen,
         "total_rows": total_rows, "vs_row": vs_row, "frozen": frozen,
         "n_fixed": len(snaps), "now_ready": src != "now" or bool(rank_src),
         "bets": {k: numbers_text(v) for k, v in bets.items()},
+        "kind": kind, "spec": spec, "presets": BET_PRESETS, "bet_kinds": CUSTOM_KINDS,
+        "form": {"bk": bk or "3連複", "l1": l1 or "1", "l2": l2 or "2,3", "l3": l3 or "2-6"},
+        "page_url": "/results/bets" if page == "bets" else "/results/stats", "page_qs": page_qs,
     })
+
+
+@router.get("/results/bets")
+def results_bets(request: Request, src: str = "fixed", full: int = 0,
+                 bk: str = "", l1: str = "", l2: str = "", l3: str = ""):
+    """買い目を試す: AIの順位で好きな券種・形の買い目を作って、過去の回収率を見る。"""
+    return results_stats(request, src=src, full=full, frozen=-1, kind="custom",
+                         bk=bk, l1=l1, l2=l2, l3=l3, page="bets")
+
+
+# 自分で作る買い目 ------------------------------------------------------------
+# 券種 → 選ぶ頭数・並び順を問うか
+CUSTOM_KINDS = {"単勝": (1, True), "複勝": (1, False), "ワイド": (2, False), "馬連": (2, False),
+                "馬単": (2, True), "3連複": (3, False), "3連単": (3, True)}
+# よく使う形(的中率の画面にボタンで出す)
+BET_PRESETS = [
+    ("複勝 1位", "複勝", ["1"]),
+    ("ワイド 1位-2〜4位", "ワイド", ["1", "2-4"]),
+    ("馬単 1位→2〜4位", "馬単", ["1", "2-4"]),
+    ("3連複F 1-23-2〜6", "3連複", ["1", "2,3", "2-6"]),
+    ("3連複 1位軸 2〜6位流し", "3連複", ["1", "2-6", "2-6"]),
+    ("3連単F 1→23→2〜6", "3連単", ["1", "2,3", "2-6"]),
+]
+
+
+def custom_spec(kind: str, legs: list[str]):
+    """券種と、1頭目〜の順位の文字から {"kind", "legs": [[順位..], ..], "label", "points"} を作る。おかしければ None。"""
+    if kind not in CUSTOM_KINDS:
+        return None
+    n, ordered = CUSTOM_KINDS[kind]
+    parsed = [parse_numbers(t) for t in legs[:n]]
+    if len(parsed) < n or not all(parsed):
+        return None
+    combos = _rank_combos(parsed, ordered)
+    if not combos:
+        return None
+    label = kind + " " + (" → " if ordered else " - ").join(_ranks_label(x) for x in parsed)
+    return {"kind": kind, "legs": parsed, "ordered": ordered, "combos": combos, "label": label, "points": len(combos)}
+
+
+def _ranks_label(nums: list[int]) -> str:
+    if len(nums) > 2 and nums == list(range(nums[0], nums[-1] + 1)):
+        return f"{nums[0]}〜{nums[-1]}位"
+    return "・".join(str(x) for x in nums) + "位"
+
+
+def _rank_combos(legs: list[list[int]], ordered: bool) -> list[tuple]:
+    """順位の組み合わせ(同じ馬は2回使わない)。並び順を問わない券種は重なりを1つにする。"""
+    from itertools import product
+    out, seen = [], set()
+    for c in product(*legs):
+        if len(set(c)) < len(c):
+            continue
+        key = c if ordered else frozenset(c)
+        if key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out
+
+
+def custom_bet(ranking: list[dict], pay: dict, spec: dict):
+    """記録した順位で spec の買い目を1点100円で買ったときの (投資, 払戻)。
+    その券種の払戻金が入っていないレース(古いデータなど)や、頭数が足りず1点も作れないときは None。"""
+    kind, ordered = spec["kind"], spec["ordered"]
+    hits = {}
+    for (k, c), amt in pay.items():
+        if k == kind:
+            nums = tuple(c.split("-"))
+            hits[nums if ordered else frozenset(nums)] = amt
+    if not hits:
+        return None
+    by_rank = {h["rank"]: str(h["umaban"]) for h in ranking if h.get("umaban")}
+    inv = ret = 0
+    for c in spec["combos"]:
+        if not all(r in by_rank for r in c):
+            continue
+        nums = tuple(by_rank[r] for r in c)
+        inv += 100
+        ret += hits.get(nums if ordered else frozenset(nums), 0)
+    return (inv, ret) if inv else None
 
 @router.get("/search")
 def search_page(request: Request, q: str = ""):

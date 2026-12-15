@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}買い目を試す{% endblock %}
+{% block content %}
+<h1>買い目を試す</h1>
+<p class="muted-text">AIのレーティングの順位で買い目を作って、これまでのレースで買っていたら回収率がどうだったかを見る。</p>
+
+<div class="venue-tabs">
+    <a href="/results/bets?src=fixed&kind=custom&bk={{ form.bk|urlencode }}&l1={{ form.l1|urlencode }}&l2={{ form.l2|urlencode }}&l3={{ form.l3|urlencode }}" class="{% if src == 'fixed' %}current{% endif %}">AI(予想を固定)</a>
+    <a href="/results/bets?src=now&kind=custom&bk={{ form.bk|urlencode }}&l1={{ form.l1|urlencode }}&l2={{ form.l2|urlencode }}&l3={{ form.l3|urlencode }}" class="{% if src == 'now' %}current{% endif %}">AI(今の設定)</a>
+</div>
+
+{% set qs = "src=" ~ src %}
+<p class="kind-tabs">よく使う形:
+{% for label, bk, legs in presets %}{% if kind == 'custom' and spec.preset == label %}<strong class="kind-tab kind-tab-on">{{ label }}</strong>{% else %}<a class="kind-tab" href="/results/bets?{{ qs }}&kind=custom&bk={{ bk|urlencode }}{% for l in legs %}&l{{ loop.index }}={{ l|urlencode }}{% endfor %}">{{ label }}</a>{% endif %}{% endfor %}
+</p>
+<form class="bet-maker" method="get" action="/results/bets">
+    <input type="hidden" name="src" value="{{ src }}"><input type="hidden" name="kind" value="custom">
+    <span class="bm-title">買い目を作る</span>
+    <label>券種 <select name="bk" id="bm-kind">{% for k, (n, o) in bet_kinds.items() %}<option value="{{ k }}" data-n="{{ n }}" data-ordered="{{ 1 if o else 0 }}"{{ ' selected' if form.bk == k }}>{{ k }}</option>{% endfor %}</select></label>
+    <label class="bm-leg" data-leg="1"><span>1頭目</span> <input name="l1" value="{{ form.l1 }}" size="6"></label>
+    <label class="bm-leg" data-leg="2"><span>2頭目</span> <input name="l2" value="{{ form.l2 }}" size="6"></label>
+    <label class="bm-leg" data-leg="3"><span>3頭目</span> <input name="l3" value="{{ form.l3 }}" size="6"></label>
+    <button type="submit" class="btn-small">計算する</button>
+    <span class="muted-text">レーティングの順位で「1」「2,3」「2-6」のように書く。馬単・3連単は1着→2着→3着の順。</span>
+</form>
+<script>
+(function () {
+    const sel = document.getElementById('bm-kind');
+    function update() {
+        const o = sel.selectedOptions[0], n = +o.dataset.n, ordered = o.dataset.ordered === '1';
+        document.querySelectorAll('.bm-leg').forEach(function (el) {
+            const i = +el.dataset.leg;
+            el.style.display = i <= n ? '' : 'none';
+            el.querySelector('input').disabled = i > n;
+            el.querySelector('span').textContent = ordered ? (i + '着') : (n === 1 ? '馬' : i + '頭目');
+        });
+    }
+    sel.addEventListener('change', update); update();
+})();
+</script>
+<p class="muted-text">1点100円。<strong>{{ spec.label }}</strong>({{ spec.points }}点)。その券種の払戻金が入っていないレースは数えない。</p>
+
+{% include "_stat_tables.html" %}
+
+<p class="page-nav"><a href="/results/stats">的中率に戻る</a></p>
+{% endblock %}

@@ -1,0 +1,40 @@
+{# 的中率の条件ごとの表(的中率・買い目を試すの両方で使う) #}
+{% if src == 'fixed' and n_fixed == 0 %}
+<p class="empty-message">予想を固定したレースがまだありません。上のタブの「AI(今の設定)」で見るか、「今の設定で固定する」を押してください。</p>
+{% endif %}
+{% if not now_ready %}
+<p class="empty-message">今の設定での計算がまだです。 <a class="btn-link small" href="{{ page_url }}?src=now&full=1{{ page_qs }}" onclick="this.textContent='計算しています…(1分ほど)'">計算する</a></p>
+{% endif %}
+
+{% macro pct(v) -%}{{ "%.1f"|format(v) ~ "%" if v is not none else "-" }}{%- endmacro %}
+{% macro rate(v) -%}{% if v is not none %}<strong class="{{ 'stat-hit' if v >= 100 }}">{{ v }}%</strong>{% else %}-{% endif %}{%- endmacro %}
+
+{% for t in tables %}
+{% if t.rows %}
+<h3>{{ t.name }}</h3>
+<div class="wide-table">
+<table class="stats-table">
+    <thead>
+        <tr><th rowspan="2" class="st-name"></th><th rowspan="2" class="st-sep">レース</th>
+            {% if src != 'me' %}<th class="st-sep">レーティング1位</th>{% endif %}
+            <th colspan="2" class="st-sep">{{ spec.kind if kind == "custom" else kind }}</th></tr>
+        <tr>{% if src != 'me' %}<th class="st-sep">3着内率</th>{% endif %}
+            <th class="st-sep">的中率</th><th>回収率</th></tr>
+    </thead>
+    <tbody>
+    {% for name, r in t.rows %}{% set kk = r.kinds[kind] %}
+        <tr>
+            <td class="st-name">{{ name }}</td>
+            <td class="num-cell st-sep">{{ r.races }}</td>
+            {% if src != 'me' %}<td class="num-cell st-sep">{{ pct(r.top1_in3_rate) }}</td>{% endif %}
+            <td class="num-cell st-sep">{{ pct(kk.hit_rate) }}<span class="course-n">{{ kk.hits }}/{{ kk.races }}</span></td>
+            <td class="num-cell">{{ rate(kk.rate) }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endif %}
+{% else %}
+<p class="empty-message">まだ数えられるレースがありません。</p>
+{% endfor %}

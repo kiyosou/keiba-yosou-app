@@ -1,7 +1,7 @@
 """ホーム画面(今日のダッシュボード)に出すものをまとめて作る。
 
 - 対象の日: 今日のレースがあれば今日、無ければ次の開催日(それも無ければ一番新しい日)
-- 次のレース: 発走時刻が今より後で一番早いレースと、AIの1位
+- 次のレース: 発走時刻が今より後で一番早いレースと、AIの1位(終わった日しか無いときは出さない)
 - 今日の注目レース: 重賞・リステッドと、妙味・鉄板のレース(発走時刻の順、最大6つ)
 - 今日のレースの内わけ: 区分ごとのレース数
 - 前の開催日のAIの成績: 記録した予想(固定)での回収率・1位の1着率・3着内率
@@ -171,9 +171,16 @@ def build(session) -> dict:
         if first:
             nxt = dict(first[0])
             nxt["until"] = data["label"]
+    today = now.strftime("%Y-%m-%d")
+    is_past = date < today          # 次の開催がまだ入っていない(一番新しい日がもう終わった)
+    if is_past:
+        nxt = None                  # 終わった日のレースは「次のレース」に出さない
     data["next"] = nxt
-    data["is_today"] = date == now.strftime("%Y-%m-%d")
-    data["prev"] = app_cache.get(f"home_prev:{date}", lambda: _prev_day_stats(session, date))
+    data["is_today"] = date == today
+    data["is_past"] = is_past
+    # 成績: 終わった日を見ているときはその日を含めて、一番新しい日の成績を出す
+    stats_before = (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d") if is_past else date
+    data["prev"] = app_cache.get(f"home_prev:{stats_before}", lambda: _prev_day_stats(session, stats_before))
     data["cls_meta"] = [(k, RCL.CLASSES[k]["label"], data["counts"].get(k, 0)) for k in CLS_ORDER
                         if k != "nodata" or data["counts"].get(k)]
     return data
