@@ -99,10 +99,15 @@
     <table>
         <thead><tr><th>ルール</th><th>当てはまった馬</th><th>勝ちやすさ</th><th></th></tr></thead>
         <tbody>
-        {% for r in view.market %}
+        {% set r = view.market[0] %}
+        <tr><td>{{ r.label }}</td><td>-</td><td><strong>×{{ "%.2f"|format(r.ratio) }}</strong></td><td></td></tr>
+        {% for gname, items in view.market_groups or [] %}
+        <tr class="rule-group-row"><th colspan="4">{{ gname }}</th></tr>
+        {% for r in items %}
             <tr><td>{{ r.label }}</td><td>{{ r.count ~ "頭" if r.count is not none else "-" }}</td>
                 <td><strong>×{{ "%.2f"|format(r.ratio) }}</strong></td>
                 <td>{% if r.ratio >= 1.1 %}<span class="stat-hit">得</span>{% elif r.ratio <= 0.9 %}<span class="stat-miss">損</span>{% endif %}</td></tr>
+        {% endfor %}
         {% endfor %}
         </tbody>
     </table>
@@ -123,7 +128,9 @@
     <table>
         <thead><tr><th>ルール</th><th>当てはまった馬</th><th>今の点数</th><th>おすすめ</th><th>信頼度</th></tr></thead>
         <tbody>
-        {% for rule in rules %}
+        {% for gname, items in rule_groups %}
+        <tr class="rule-group-row"><th colspan="5">{{ gname }}</th></tr>
+        {% for rule in items %}
             {% set cnt = (m.rule_counts or {}).get(rule.key) %}
             {% set cf = (sg.conf or {}).get(rule.key) %}
             <tr>
@@ -133,6 +140,7 @@
                 <td>{% if rule.key in view.suggested %}<strong>{{ "%+g"|format(view.suggested[rule.key]) }}</strong>{% else %}<span class="muted-text">データ不足</span>{% endif %}</td>
                 <td>{% if cf %}<span class="{{ 'stat-hit' if cf.level == '高' else ('' if cf.level == '中' else 'muted-text') }}">{{ cf.level }}</span>{% endif %}</td>
             </tr>
+        {% endfor %}
         {% endfor %}
         </tbody>
     </table>

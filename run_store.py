@@ -22,6 +22,14 @@ def existing_runs(session, names: list[str]) -> dict:
             for r in session.exec(select(RunRecord).where(RunRecord.horse_name.in_(names))).all()}
 
 
+def style_from_corners(corners: str) -> str:
+    """通過順(例 "3-3-2-1")の最後のコーナーの位置から、その走りの脚質。分からなければ空。"""
+    import re
+    from parsing import infer_running_style
+    nums = re.findall(r"\d+", corners or "")
+    return infer_running_style(int(nums[-1])) if nums else ""
+
+
 def _fill_missing(rec: RunRecord, values: dict) -> bool:
     """すでにある記録で、空の項目だけ埋める(人気や通過順が後から分かったとき用)。"""
     changed = False
@@ -50,6 +58,7 @@ def upsert_runs(session, name: str, past_races: list[dict], known: dict) -> int:
             "final_3f": pr.get("final_3f", ""), "jockey": pr.get("jockey", ""),
             "weight": pr.get("weight"), "popularity": pr.get("popularity"),
         }
+        values["style"] = style_from_corners(values["corners"])
         rec = known.get((name, pr["date"]))
         if rec:
             if _fill_missing(rec, values):
@@ -100,6 +109,7 @@ def record_result(session, race, horse_name: str, finish: str, field_size: int, 
         "corners": corners, "final_3f": final_3f, "jockey": jockey, "weight": weight,
         "popularity": popularity,
     }
+    values["style"] = style_from_corners(values["corners"])
     rec = known.get((horse_name, race.date))
     if rec:
         if _fill_missing(rec, values):
@@ -145,6 +155,7 @@ def migrate_past_runs(session) -> int:
                   "surface": p.surface, "distance": p.distance, "going": p.going, "time_str": p.time_str,
                   "time_seconds": p.time_seconds, "corners": p.corners, "final_3f": p.final_3f,
                   "jockey": p.jockey, "weight": p.weight, "popularity": pops.get((p.horse_id, p.run_index))}
+        values["style"] = style_from_corners(values["corners"])
         rec = seen.get((name, p.date))
         if rec:
             _fill_missing(rec, values)

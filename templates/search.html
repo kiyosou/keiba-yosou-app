@@ -14,13 +14,14 @@
 </div>
 
 {% if q %}
-<h2>馬名の一致({{ horse_matches|length }}件)</h2>
+<h2>馬名の一致({{ horse_matches|length }}頭)</h2>
 {% if horse_matches %}
 <table>
-    <tr><th>馬名</th><th>脚質</th><th>タグ</th><th>レース</th></tr>
+    <tr><th>馬名</th><th>出走</th><th>前走の脚質</th><th>前走の性齢・騎手・斤量</th><th>前走</th></tr>
     {% for m in horse_matches %}
     <tr>
         <td><a href="/horses/profile/{{ m.name }}">{{ m.name }}</a></td>
+        <td>{{ m.runs }}走</td>
         <td>{{ m.running_style }}</td>
         <td>{{ m.memo_tag }}</td>
         <td><a href="/horses/ranking-page/{{ m.race_id }}">{{ m.race_label }}</a></td>

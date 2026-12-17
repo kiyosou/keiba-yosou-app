@@ -158,6 +158,7 @@ class RunRecord(SQLModel, table=True):
     weight: float | None = None
     popularity: int | None = None
     source: str = ""           # 出走表 / 結果
+    style: str = ""            # その走りで実際に走った脚質(4角の位置から。逃げ/先行/差し/追込)
 
 
 # ---------------------------------------------------------------------------

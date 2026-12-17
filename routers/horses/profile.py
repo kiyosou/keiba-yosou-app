@@ -12,20 +12,16 @@ STYLES = ("逃げ", "先行", "差し", "追込")
 
 
 def _style_index(session) -> dict:
-    """馬名 → [(日付, その走りの脚質), ...](新しい順)。走りの記録の最後のコーナーの通過順から。"""
-    import re
+    """馬名 → [(日付, その走りの脚質), ...](新しい順)。走りの記録に保存してある脚質(4角の位置から)を使う。"""
     import app_cache
     from rating_models import RunRecord
-    from parsing import infer_running_style
 
     def load():
         idx = {}
-        for name, date, corners in session.exec(
-                select(RunRecord.horse_name, RunRecord.date, RunRecord.corners)
-                .where(RunRecord.corners != "")).all():
-            nums = re.findall(r"\d+", corners or "")
-            if nums:
-                idx.setdefault(name, []).append((date, infer_running_style(int(nums[-1]))))
+        for name, date, style in session.exec(
+                select(RunRecord.horse_name, RunRecord.date, RunRecord.style)
+                .where(RunRecord.style != "")).all():
+            idx.setdefault(name, []).append((date, style))
         for lst in idx.values():
             lst.sort(reverse=True)
         return idx

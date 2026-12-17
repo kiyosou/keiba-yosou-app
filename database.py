@@ -17,6 +17,7 @@ def create_db_and_tables() -> bool:
         try:
             SQLModel.metadata.create_all(engine)
             _add_indexes()
+            _add_columns()
             return True
         except Exception as e:
             if i < 2:
@@ -46,3 +47,30 @@ def _add_indexes():
                 conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({cols})"))
     except Exception as e:      # 索引が作れなくても動きはするので、止めない
         print(f"[注意] 索引を作れませんでした: {e}")
+
+
+# あとから足した列。前からあるテーブルには無いので、無ければ足す(何度動かしても大丈夫)。
+# 走りの脚質(runrecord.style)は、4角の位置から決める(1〜2番手 逃げ / 3〜6 先行 / 7〜11 差し / 12〜 追込。
+# parsing.infer_running_style と同じ)。空のものだけ埋めるので、2回目からはほぼ何もしない。
+FILL_STYLE_SQL = """
+UPDATE runrecord SET style = CASE
+    WHEN substring(corners from '(\\d+)\\D*$')::int <= 2 THEN '逃げ'
+    WHEN substring(corners from '(\\d+)\\D*$')::int <= 6 THEN '先行'
+    WHEN substring(corners from '(\\d+)\\D*$')::int <= 11 THEN '差し'
+    ELSE '追込' END
+WHERE style = '' AND corners ~ '\\d'
+"""
+
+
+def _add_columns():
+    from sqlalchemy import text
+    if database_url.startswith("sqlite"):
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE runrecord ADD COLUMN IF NOT EXISTS style VARCHAR NOT NULL DEFAULT ''"))
+            n = conn.execute(text(FILL_STYLE_SQL)).rowcount
+            if n:
+                print(f"[脚質] 走りの記録 {n} 件に、実際に走った脚質を入れました")
+    except Exception as e:
+        print(f"[注意] 走りの脚質の列を用意できませんでした: {e}")

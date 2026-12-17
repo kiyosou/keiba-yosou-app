@@ -166,6 +166,31 @@ DEFAULT_SETTINGS = [
 ]
 
 RULE_KEYS = [s[0] for s in DEFAULT_SETTINGS if s[2] == "rule"]
+
+# ルールの種類(設定・学習の画面で見出しごとにまとめる。ゆくゆくは「展開重視」のように種類ごとに使う・使わないを選ぶ土台)
+RULE_GROUPS = [
+    ("騎手", ["jockey_top", "jockey_change_top", "jockey_change"]),
+    ("ローテーション", ["layoff", "short_rest", "class_up", "weight_diff", "dist_change", "surface_change"]),
+    ("馬場", ["today_front", "today_inner", "heavy_good", "heavy_bad", "front_course"]),
+    ("コース", ["short_corner_inner", "turf_start_outer", "inner_turn_front", "outer_turn_closer",
+               "short_straight_front", "long_straight_closer", "long_start_closer", "course_style"]),
+    ("展開", ["solo_front", "front_crowd", "closer_benefit", "pace_nige", "pace_ten", "pace_makuri",
+             "pace_agari", "pace_high_agari", "pace_slow_front"]),
+    ("適性・実績", ["dist_fit", "course_fit", "same_turn_good", "first_turn", "turn_biased", "flat_to_slope",
+                  "local_only", "top3_count"]),
+    ("その他", ["kansai_in_kanto"]),
+]
+GROUP_OF = {k: g for g, keys in RULE_GROUPS for k in keys}
+
+
+def group_rules(items: list, key=lambda it: it["key"]) -> list:
+    """ルールの一覧を [(種類, [ルール…]), …] に分ける(種類の順、種類の中は RULE_GROUPS の順)。
+    どの種類にも入っていないルールは「その他」に入れる。"""
+    order = {k: i for i, (_, keys) in enumerate(RULE_GROUPS) for k in keys}
+    out = {g: [] for g, _ in RULE_GROUPS}
+    for it in sorted(items, key=lambda it: order.get(key(it), 10 ** 6)):
+        out[GROUP_OF.get(key(it), "その他")].append(it)
+    return [(g, out[g]) for g, _ in RULE_GROUPS if out[g]]
 OLD_JOCKEY_TEXT = "C.ルメール,川田将雅,戸崎圭太,坂井瑠星,横山武史,松山弘平,岩田望来,武豊,R.ムーア,西村淳也,鮫島克駿,菅原明良"   # 前の初期値(これのままなら「自動」に切りかえる)
 
 

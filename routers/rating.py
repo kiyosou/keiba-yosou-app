@@ -708,7 +708,8 @@ def rating_settings(request: Request, saved: int = 0):
         item["default"] = value
         groups[kind].append(item)
     return templates.TemplateResponse("rating_settings.html", {"request": request, "groups": groups, "saved": saved,
-                                                               "jockeys": jockeys})
+                                                               "jockeys": jockeys,
+                                                               "rule_groups": R.group_rules(groups["rule"])})
 
 
 @router.post("/rating/settings")
@@ -860,12 +861,15 @@ def rating_learn_page(request: Request, error: str = ""):
                 c = counts_r.get(r["key"])
                 if c is None or c < MIN_RULE_SAMPLES:
                     continue
-                market.append({"label": r["label"], "count": c, "ratio": math.exp(mm.get(r["key"], 0))})
+                market.append({"key": r["key"], "label": r["label"], "count": c, "ratio": math.exp(mm.get(r["key"], 0))})
             market[1:] = sorted(market[1:], key=lambda x: -x["ratio"])
         view["market"] = market
+        # 種類ごとにまとめる(種類の中は勝ちやすい順)
+        view["market_groups"] = [(g, sorted(items, key=lambda x: -x["ratio"]))
+                                 for g, items in R.group_rules(market[1:])] if market else []
     return templates.TemplateResponse("rating_learn.html", {
         "request": request, "n_races": len(counts), "n_samples": sum(counts.values()),
-        "view": view, "rules": rules, "error": error,
+        "view": view, "rules": rules, "error": error, "rule_groups": R.group_rules(rules),
     })
 
 

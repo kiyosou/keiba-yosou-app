@@ -325,17 +325,34 @@ def search_page(request: Request, q: str = ""):
 
     if q:
         with Session(engine, expire_on_commit=False) as session:
-            horses = session.exec(select(Horse)).all()
-            for h in horses:
-                if q in h.name:
-                    race = session.get(Race, h.race_id)
-                    horse_matches.append({
-                        "race_id": h.race_id,
-                        "race_label": race_label(race) if race else "不明なレース",
-                        "name": h.name,
-                        "running_style": h.running_style,
-                        "memo_tag": h.memo_tag,
-                    })
+            # Horse はレースごとの出走の行なので、馬名ごとに1行にまとめる(一番新しい出走を見せる)
+            rows = session.exec(select(Horse, Race).join(Race, Race.id == Horse.race_id)
+                                .where(Horse.name.contains(q))).all()
+            by_name = {}
+            for h, race in rows:
+                d = by_name.setdefault(h.name, {"name": h.name, "runs": 0, "last": None, "style": ""})
+                d["runs"] += 1
+                key = (race.date, race.race_number)
+                if d["last"] is None or key > d["last"][0]:
+                    d["last"] = (key, h, race)
+            # 脚質は、走りの記録に保存してある「一番新しい走りで実際に走った脚質」
+            from rating_models import RunRecord
+            last_style = {}
+            if by_name:
+                for name, date, style in session.exec(
+                        select(RunRecord.horse_name, RunRecord.date, RunRecord.style)
+                        .where(RunRecord.horse_name.in_(list(by_name)), RunRecord.style != "")).all():
+                    if name not in last_style or date > last_style[name][0]:
+                        last_style[name] = (date, style)
+            for d in by_name.values():
+                _, h, race = d["last"]
+                horse_matches.append({
+                    "name": d["name"], "runs": d["runs"],
+                    "running_style": last_style.get(d["name"], (None, "-"))[1],
+                    "memo_tag": h.memo_tag, "race_id": h.race_id, "race_label": race_label(race),
+                    "date": race.date,
+                })
+            horse_matches.sort(key=lambda m: (not m["name"].startswith(q), m["name"]))
 
             results = session.exec(select(RaceResult)).all()
             for r in results:
