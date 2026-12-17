@@ -71,3 +71,53 @@ def run_jra_results(job: dict, session, days: list, date: str):
     job["total_horses"] = sum(len(d["finishes"]) for d in use)
     job["total_races"] = len({(d["venue"], f["race"]) for d in use for f in d["finishes"]})
     run_results(job, session, use)
+
+
+def run_jra_day(job: dict, session, days: list, date: str):
+    """過去の開催をまとめて入れるとき: 保存した出走表を取り込んでから、同じ日の結果を取り込む。"""
+    run_jra_entries(job, session, days, date)
+    session.commit()
+    job["done_horses"] = job["done_races"] = 0
+    run_jra_results(job, session, days, date)
+
+
+def merge_by_day(texts: list[str]) -> str:
+    """いくつかの月ごとのファイル(出走表とオッズ、結果と払戻 など)を、1日・1競馬場ごとに1つにまとめる。"""
+    from import_common import split_days
+    order, groups = [], {}
+    for text in texts:
+        for chunk in split_days(text):
+            lines = chunk.splitlines()
+            d = next((l.strip() for l in lines if l.strip().startswith("D|")), None)
+            if not d:
+                continue
+            if d not in groups:
+                groups[d] = [d]
+                order.append(d)
+            groups[d] += [l for l in lines if l.strip() and not l.startswith("#") and not l.strip().startswith("D|")]
+    return "\n\n".join("\n".join(groups[d]) for d in order) + "\n"
+
+
+def run_jra_month(job: dict, session, days: list, ym: str, paths: dict):
+    """過去の開催を1か月まとめて入れる: 月ごとの出走表+オッズを取り込んでから、結果+払戻を取り込む。"""
+    from import_common import parse_sources
+    from routers.import_entries import run_entries
+    from routers.import_results import run_results
+    read = lambda k: paths[k].read_text(encoding="utf-8")
+    job["day_label"] = f"{ym[:4]}年{int(ym[4:])}月(JRAの過去のレース結果)"
+    parsed, errors = parse_sources([(f"出走表_{ym}", merge_by_day([read("出走表"), read("オッズ")]))])
+    if not parsed:
+        raise RuntimeError(f"出走表_{ym}.txt にレースがありません")
+    job["errors"] += errors
+    job["total_horses"] = sum(len(r["horses"]) for d in parsed for r in d["races"]) + sum(len(d["odds"]) for d in parsed)
+    job["total_races"] = sum(len(d["races"]) for d in parsed)
+    run_entries(job, session, parsed, True)
+    session.commit()
+    if job.get("cancel"):
+        return
+    parsed, errors = parse_sources([(f"結果_{ym}", merge_by_day([read("結果"), read("払戻")]))])
+    use = [d for d in parsed if d["finishes"] or d["payouts"]]
+    job["errors"] += errors
+    job["done_horses"] = job["done_races"] = 0
+    job["total_horses"] = sum(len(d["finishes"]) for d in use)
+    run_results(job, session, use)

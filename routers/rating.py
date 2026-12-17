@@ -275,13 +275,17 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
             # 相手関係: そのレースの他の馬の、その後(今回より前)の成績
             run["level"] = RL.level_of(run, h.name, race.date, level_index)
         runs_by_horse[h.id] = runs
-    # 脚質: 出走表で決まっていなければ(過去走の無い出走表など)、走りの記録の前走の通過順から決める
+    # 脚質: 直近4走の位置を好走ほど重く見て、このメンバーの中で順位を付けて決める(course_style.py)。
+    # (1走しかない馬もその1走で順位に入れる。走りの無い馬だけ、出走表の脚質か前走の通過順から決める)
+    import course_style as CS
     from day_data import guess_running_style
+    new_style = CS.styles_by_rank({h.name: CS.position_value(runs_by_horse.get(h.id, []), 1) for h in horses})
     style_of = {}
     for h in horses:
         st = h.running_style if h.running_style in ("逃げ", "先行", "差し", "追込") else ""
-        style_of[h.id] = st or guess_running_style(runs_by_horse.get(h.id, []))
+        style_of[h.id] = new_style.get(h.name) or st or guess_running_style(runs_by_horse.get(h.id, []))
     styles = [style_of[h.id] for h in horses]
+    race_d["course_style"] = CS.load_table(session)
 
     # 展開: 馬ごとのテン・末脚・まくりと、このメンバーでの印(逃げ候補・まくり・末脚)
     import pace as P
@@ -799,7 +803,9 @@ def _rank_metrics(races: list[dict], scores_of) -> dict:
 
 
 EV_THRESHOLDS = (0.8, 0.9, 1.0, 1.1, 1.2, 1.5)
-MARKET_LAMBDA = 0.3      # オッズ+ルールのモデルの正則化の強さ
+MARKET_LAMBDA = 0.3      # オッズ+ルールのモデルの正則化の強さ(前の決め打ちの値)
+# ルールの上げ下げをどれだけ抑えるか(正則化の強さ)の選択肢。大きいほど上げ下げが小さい(オッズに近い)
+MARKET_LAMBDAS = {"強め": 0.3, "ふつう": 0.1, "弱め": 0.03}
 
 
 def _ev_backtest(races: list[dict], probs_of, thresholds=EV_THRESHOLDS) -> list[dict]:
@@ -939,7 +945,7 @@ def suggest_points(train: list[dict], s: dict, counts: dict, share: float, alpha
 
 @router.post("/rating/learn")
 def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs: str = Form("100"),
-                     test_ratio: str = Form("0.3"), rule_share: str = Form("30")):
+                     test_ratio: str = Form("0.3"), rule_share: str = Form("30"), market_lam: str = Form("auto")):
     try:
         lam_v, alpha_v = float(lam), float(alpha)
         share_v = min(60.0, max(5.0, float(rule_share))) / 100
@@ -955,6 +961,9 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
             return RedirectResponse(
                 f"/rating/learn?error=結果のあるレースが{len(data)}レースしかありません(5レース以上必要。おすすめは100レース以上)",
                 status_code=303)
+        # 学習は何分もかかるので、そのあいだデータベースとの接続をいったん返す
+        # (つないだまま長く待つと切られて、最後の保存で失敗する)。保存のときにつなぎ直す
+        session.close()
 
         # 日付の古いレースで学習し、新しいレースでテストする
         n_test = max(1, round(len(data) * ratio))
@@ -984,31 +993,54 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
         # 入力の先頭に log(オッズから出る勝率) を入れて学習する。ルールの重みがプラスなら
         # 「オッズが思っているより勝つ」= 過小評価されている(期待値が高くなりやすい)ということ。
         m_train = [{"X": L.with_market(d["X"], d["odds"]), "order": d["order"]} for d in train if all(d["odds"])]
+        test_odds = [d for d in test if all(d["odds"])]
         market = None
+        market_compare = []
         if len(m_train) >= 30:
             # オッズの重みは 1 に固定(=オッズはそのまま信じる)。ルールは「オッズとのずれ」だけを学ぶ。
-            # ずれは強めの正則化(0.3)で 0 に寄せ、データがはっきり示すルールだけが動くようにする
-            # (弱いと、テスト期間でオッズより当たらなくなった = 学習データに合わせすぎ)。
-            m_res = L.train_clogit(m_train, lam=MARKET_LAMBDA, alpha=alpha_v, epochs=epochs_v,
-                                   prior=[1.0] + [0.0] * len(keys), frozen=(0,))
-            mw = m_res["w"]
+            # ずれをどれだけ 0 に寄せるか(抑える強さ)は3通り試して、テスト期間の成績を並べる。
+            # 弱いほど上げ下げが大きくなり期待値1超えの馬が増えるが、学習データに合わせすぎることもある。
+            fits = {}
+            # 抑え方を選んだときはそれだけ学習する(速い)。「おまかせ」のときは3通り学習して比べる
+            todo = {market_lam: MARKET_LAMBDAS[market_lam]} if market_lam in MARKET_LAMBDAS else MARKET_LAMBDAS
+            for label, lam_m in todo.items():
+                m_res = L.train_clogit(m_train, lam=lam_m, alpha=alpha_v, epochs=epochs_v,
+                                       prior=[1.0] + [0.0] * len(keys), frozen=(0,))
+                mw_ = m_res["w"]
+                p_ = (lambda w_: (lambda d: L.race_probs(w_, L.with_market(d["X"], d["odds"]))))(mw_)
+                fits[label] = mw_
+                market_compare.append({
+                    "label": label, "lam": lam_m,
+                    "loss": round(L.log_loss(test_odds, p_), 4) if test_odds else None,
+                    "ev": _ev_backtest(test, p_),
+                })
+            # どれを使うか: 選んだもの。「おまかせ」ならテスト期間の当てはまり(小さいほど良い)が一番よいもの
+            if market_lam in MARKET_LAMBDAS:
+                chosen = market_lam
+            else:
+                ok = [c for c in market_compare if c["loss"] is not None]
+                chosen = min(ok, key=lambda c: c["loss"])["label"] if ok else "強め"
+            for c in market_compare:
+                c["chosen"] = c["label"] == chosen
+            mw = fits[chosen]
             market = {"market": round(mw[0], 4)}
             market.update({k: round(v, 4) for k, v in zip(keys, mw[1:])})
             weights["market_model"] = market
             weights["market_n"] = len(m_train)
+            weights["market_lam"] = MARKET_LAMBDAS[chosen]
         market_w = [market[k] for k in ["market"] + keys] if market else None
         market_p = (lambda d: L.race_probs(market_w, L.with_market(d["X"], d["odds"]))) if market_w else None
 
         # テスト: 学習したモデル と 今の点数 を、同じものさしで比べる
         a_, b_ = weights["blend_a"], weights["blend_b"]
         model_p = lambda d: L.race_probs(w, d["X"])
-        test_odds = [d for d in test if all(d["odds"])]
         metrics = {
             "model_test": _rank_metrics(test, model_p),
             "current_test": _rank_metrics(test, lambda d: d["totals"]),
             "odds_test": _rank_metrics(test_odds, lambda d: [-o for o in d["odds"]]) if test_odds else None,
             "ev_test": _ev_backtest(test, lambda d: L.blend(model_p(d), d["odds"], a_, b_)),
             "ev_market": _ev_backtest(test, market_p) if market_p else None,
+            "market_compare": market_compare,
             "loss_test": {
                 "n": len(test_odds),
                 "odds": round(L.log_loss(test_odds, lambda d: L.market_probs(d["odds"])), 4),
@@ -1028,7 +1060,7 @@ def rating_learn_run(lam: str = Form("0.01"), alpha: str = Form("0.05"), epochs:
             suggested_json=json.dumps(suggested, ensure_ascii=False),
             metrics_json=json.dumps(metrics, ensure_ascii=False),
             params_json=json.dumps({"lam": lam_v, "alpha": alpha_v, "epochs": epochs_v, "test_ratio": ratio,
-                                    "rule_share": round(share_v * 100)}),
+                                    "rule_share": round(share_v * 100), "market_lam": market_lam}, ensure_ascii=False),
         )
         session.add(run)
         session.commit()

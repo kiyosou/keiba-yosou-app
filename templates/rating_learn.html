@@ -15,7 +15,14 @@
         <label>ルールの割合(能力値以外)
             <input type="number" name="rule_share" min="5" max="60" step="1" class="small-input"
                    value="{{ view.params.rule_share if view and view.params.rule_share is defined else 30 }}">%</label>
+        {% set ml = view.params.market_lam if view and view.params.market_lam is defined else "auto" %}
+        <label>ルールの上げ下げの抑え方
+            <select name="market_lam">
+                <option value="auto"{{ ' selected' if ml == 'auto' }}>おまかせ(テストで一番当てはまるもの)</option>
+                {% for k in ["強め", "ふつう", "弱め"] %}<option value="{{ k }}"{{ ' selected' if ml == k }}>{{ k }}</option>{% endfor %}
+            </select></label>
         <button type="submit">学習する</button>
+        <p class="muted-text">抑え方が弱いほど、ルールでの上げ下げが大きくなり、期待値1を超える馬が増えます。「おまかせ」は3通りとも学習して下に並べます(時間がかかります)。強め・ふつう・弱めを選ぶと、それだけを学習します。</p>
     </form>
 </div>
 
@@ -65,6 +72,23 @@
     {% if m.loss_test and m.loss_test.market %}
     <p class="muted-text">当てはまり(小さいほど良い): オッズだけ {{ m.loss_test.odds }} ／ オッズ+ルール {{ m.loss_test.market }}
         {% if m.loss_test.market < m.loss_test.odds %}<strong class="stat-hit">… ルールを足すとオッズより良くなっています</strong>{% else %}… まだオッズだけのほうが良い{% endif %}</p>
+    {% endif %}
+    {% if m.market_compare %}
+    <h3>上げ下げの抑え方を比べる(テスト期間)</h3>
+    <p class="muted-text">抑え方が弱いほど、上げ下げが大きくなります。「当てはまり」は小さいほど良く、オッズだけだと {{ m.loss_test.odds if m.loss_test else '-' }} です。使っているものに ✓ を付けています。</p>
+    <div class="wide-table">
+    <table>
+        <thead><tr><th>抑え方</th><th>当てはまり</th>{% for e in m.market_compare[0].ev %}<th>期待値{{ e.threshold }}以上</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for c in m.market_compare %}
+            <tr><td>{{ '✓ ' if c.chosen }}{{ c.label }}({{ c.lam }})</td>
+                <td>{{ c.loss if c.loss is not none else '-' }}</td>
+                {% for e in c.ev %}<td>{% if e.bet %}<strong class="{{ 'stat-hit' if e.rate and e.rate >= 100 }}">{{ e.rate }}%</strong><span class="course-n">{{ (e.bet / 100) | int }}点</span>{% else %}-{% endif %}</td>{% endfor %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
     {% endif %}
     <details><summary>自分のモデル×オッズの組み合わせ(前のやり方)</summary>{{ ev_table(m.ev_test) }}</details>
 

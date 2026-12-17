@@ -145,6 +145,9 @@ DEFAULT_SETTINGS = [
      "札幌・函館・福島・小倉など。前に行く度合い(0〜1) × この点"),
     ("long_straight_closer", "直線が長いコース(450m以上)で、末脚上位", "rule", 0, "",
      "東京・新潟外回り・阪神外回り。末脚の印(最大5頭)が付いた馬"),
+    ("course_style", "コースで有利な脚質(2年分のデータから自動)", "rule", 2, "",
+     "競馬場×芝ダ×距離の区分(短距離〜長距離)ごとに、脚質ごとの3着内率を走りの記録から計算しておき、"
+     "その馬の脚質の3着内率が4つの脚質の平均より10%高ければ +1 × この点(低ければマイナス)。脚質は直近4走の位置を好走ほど重く見て、メンバーの中で順位を付けたもの"),
     # --- 当日のトラックバイアス(その日の結果から自動で計算、または自分で設定) ---
     ("today_front", "今日の馬場(前・後ろ)", "rule", 3, "",
      "前有利なら逃げ・先行が「強さ(-1〜+1)×この点」上がり、差し・追込が同じだけ下がる。差し有利の日は逆"),
@@ -731,6 +734,10 @@ def rule_features(entry: dict, runs: list[dict], race: dict, field_styles: list[
     kanto = {t.strip() for t in re.split(r"[,、\s]+", s["kansai_in_kanto"]["text"] or "") if t.strip()}
     if entry.get("stable") == "栗東" and venue in kanto:
         x["kansai_in_kanto"] = 1.0
+    if race.get("course_style"):
+        import course_style as CS
+        x["course_style"] = CS.advantage(race["course_style"], venue, race.get("surface", ""),
+                                         race.get("distance"), style)
     if race.get("pace"):
         from pace import pace_features
         x.update(pace_features(entry.get("name", ""), race["pace"]))

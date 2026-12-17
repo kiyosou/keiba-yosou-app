@@ -48,6 +48,79 @@ def day_import_jra_results(date: str = Form("")):
     return RedirectResponse(f"/day-import/progress/{job_id}", status_code=303)
 
 
+# ---- 過去の開催をまとめて入れる(ダウンロードのフォルダ経由) ---------------------------------
+# Claude がJRAの「過去のレース結果」で1か月分を集めて、ブラウザのダウンロードとして
+# 「JRA過去_YYYYMM.txt」を1つ保存する(tools/jra_past.js)。中身は「##FILE 出走表 / 結果 / 払戻 / オッズ」で区切った4つ。
+# ここはそれを、今年の分と同じ月ごとの4つのファイルにして「データ」フォルダへ置き、出走表 → 結果 の順に取り込む。
+MONTH_FILES = {"出走表": ("出走表", "出走表_{ym}.txt"), "結果": ("結果つき過去レース", "結果_{ym}.txt"),
+               "払戻": ("結果つき過去レース", "払戻_{ym}.txt"), "オッズ": ("オッズ", "オッズ_{ym}.txt")}
+
+
+def _downloads_dir():
+    from pathlib import Path
+    return Path.home() / "Downloads"
+
+
+def _inbox_months() -> list[str]:
+    """ダウンロードのフォルダにある「JRA過去_YYYYMM.txt」の月(YYYYMM)を古い順に。"""
+    import re
+    d = _downloads_dir()
+    if not d.exists():
+        return []
+    return sorted(m.group(1) for f in d.glob("JRA過去_*.txt") if (m := re.fullmatch(r"JRA過去_(\d{6})\.txt", f.name)))
+
+
+def _split_bundle(text: str) -> dict:
+    """「##FILE 名前」で区切られた中身を {名前: テキスト} に分ける。"""
+    parts, name, buf = {}, None, []
+    for line in text.splitlines():
+        if line.startswith("##FILE "):
+            if name:
+                parts[name] = "\n".join(buf).strip("\n") + "\n"
+            name, buf = line[7:].strip(), []
+        elif name:
+            buf.append(line)
+    if name:
+        parts[name] = "\n".join(buf).strip("\n") + "\n"
+    return parts
+
+
+@router.post("/day-import/jra-inbox")
+def day_import_jra_inbox():
+    """ダウンロードのフォルダに来た月を1か月だけ取り込み始める。job_id と月を返す。無ければ waiting だけ返す。
+    ほかの取り込みが動いているあいだは始めない(同時に動かすと重いので)。"""
+    import jra_fetch
+    if any(j["state"] == "running" for j in JOBS.values()):
+        return {"busy": True}
+    months = _inbox_months()
+    if not months:
+        return {"waiting": 0}
+    ym = months[0]
+    src = _downloads_dir() / f"JRA過去_{ym}.txt"
+    parts = _split_bundle(src.read_text(encoding="utf-8"))
+    if not all(k in parts for k in MONTH_FILES):
+        src.rename(src.with_name(f"JRA過去_{ym}_読めない.txt"))
+        return {"error": f"JRA過去_{ym}.txt の中身が足りません", "waiting": len(months) - 1}
+    paths = {}
+    for key, (folder, fname) in MONTH_FILES.items():
+        dest = jra_fetch.data_dir() / folder / fname.format(ym=ym)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(parts[key], encoding="utf-8")
+        paths[key] = dest
+    src.unlink()      # 「データ」フォルダに置けたので、ダウンロードのほうは消す
+    job_id = start_job("results", [], [], 0, 0, jra_fetch.run_jra_month, ym, paths)
+    return {"job_id": job_id, "month": ym, "waiting": len(months) - 1}
+
+
+@router.get("/day-import/jra-job/{job_id}")
+def day_import_jra_job(job_id: str):
+    """jra-inbox で始めた取り込みの進み具合。"""
+    job = JOBS.get(job_id)
+    if not job:
+        return JSONResponse({"state": "missing"}, status_code=404)
+    return {"state": job["state"], "message": job["message"], "races": job["total_races"], "errors": job["errors"][:5]}
+
+
 @router.get("/day-import/progress/{job_id}")
 def day_import_progress_page(request: Request, job_id: str):
     job = JOBS.get(job_id)
