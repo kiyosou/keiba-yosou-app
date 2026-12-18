@@ -3,7 +3,7 @@
 {% block content %}
 <h1>レース一覧</h1>
 {% from "picker.html" import date_picker %}
-{{ date_picker(months, date, venue, "/races/{d}?venue={v}") }}
+{{ date_picker(months, date, venue, "/races/{d}?venue={v}", open=pick) }}
 
 {% if races %}
 <ul class="race-list">

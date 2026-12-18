@@ -1,6 +1,7 @@
 {# 日にち・場を選ぶボタンと、押すと出る選択画面。
-   使い方: {% from "picker.html" import date_picker %} {{ date_picker(months, date, venue, "/rating?date={d}&venue={v}") }} #}
-{% macro date_picker(months, date, venue, url) -%}
+   使い方: {% from "picker.html" import date_picker %} {{ date_picker(months, date, venue, "/rating?date={d}&venue={v}") }}
+   open=True で、開いた状態で出す(サイドバーの「レース一覧」から来たとき)。 #}
+{% macro date_picker(months, date, venue, url, open=False) -%}
 {% set cur_month = date[:7] if date else (months[-1].key if months else "") %}
 <div class="picker">
     <button type="button" class="picker-open" onclick="document.getElementById('picker-modal').classList.add('open')">
@@ -8,7 +9,7 @@
         <span class="picker-hint">日にち・場を選択 ▼</span>
     </button>
 </div>
-<div class="picker-modal" id="picker-modal" onclick="if (event.target === this) this.classList.remove('open')">
+<div class="picker-modal{% if open %} open{% endif %}" id="picker-modal" onclick="if (event.target === this) this.classList.remove('open')">
     <div class="picker-box">
         <div class="picker-head">
             <button type="button" class="picker-prev">← 前の月</button>

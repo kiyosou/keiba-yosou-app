@@ -41,11 +41,11 @@ def add_race(
 
 @router.get("/races")
 def races_dates(request: Request, venue: str = ""):
-    """レース一覧は、いちばん新しい開催日の画面を開く(日にち・場はその画面の「選択」から選ぶ)。"""
+    """レース一覧は、いちばん新しい開催日の画面を開いて、日にち・場を選ぶカレンダーを最初から出しておく。"""
     with Session(engine) as session:
         latest = session.exec(select(Race.date).order_by(Race.date.desc())).first()
     if latest:
-        return RedirectResponse(f"/races/{latest}" + (f"?venue={venue}" if venue else ""), status_code=303)
+        return RedirectResponse(f"/races/{latest}?" + (f"venue={venue}&" if venue else "") + "pick=1", status_code=303)
     with Session(engine) as session:
         races = session.exec(select(Race)).all()
 
@@ -60,7 +60,7 @@ def races_dates(request: Request, venue: str = ""):
 
 
 @router.get("/races/{date}")
-def races_by_date(request: Request, date: str, venue: str = ""):
+def races_by_date(request: Request, date: str, venue: str = "", pick: int = 0):
     """その日のレース一覧。開催場をボタンで切り替えて、選んだ場の1〜12Rを出す。"""
     with Session(engine) as session:
         races = session.exec(select(Race).where(Race.date == date)).all()
@@ -99,6 +99,7 @@ def races_by_date(request: Request, date: str, venue: str = ""):
         "request": request, "races": race_list, "date": date, "venue": venue,
         "day_venues": day_venues, "venue_bias": venue_bias,
         "prev_date": prev_date, "next_date": next_date, "months": picker_months(pairs),
+        "pick": bool(pick),
     })
 
 
