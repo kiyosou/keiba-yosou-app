@@ -15,3 +15,16 @@ templates.env.globals["strip_grade"] = lambda name: GRADE_RE.sub("", name or "")
 import site_mode  # noqa: E402
 templates.env.globals["read_only"] = site_mode.READ_ONLY
 templates.env.globals["mail_ready"] = site_mode.mail_ready   # メールの設定があるときだけ「不具合を報告する」を出す
+
+# CSS を書き換えたら、ブラウザに古い CSS を使わせないため、ファイルの更新時刻を ?v= に付ける
+import os  # noqa: E402
+
+
+def static_v(path: str) -> str:
+    try:
+        return str(int(os.path.getmtime(os.path.join("static", path))))
+    except OSError:
+        return "0"
+
+
+templates.env.globals["static_v"] = static_v

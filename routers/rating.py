@@ -279,8 +279,9 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     # (1走しかない馬もその1走で順位に入れる。走りの無い馬だけ、出走表の脚質か前走の通過順から決める)
     import course_style as CS
     from day_data import guess_running_style
-    pos_values = {h.name: CS.position_value(runs_by_horse.get(h.id, []), 1) for h in horses}
-    new_style = CS.styles_by_rank(pos_values)
+    profiles = {h.name: CS.position_profile(runs_by_horse.get(h.id, []), 1) for h in horses}
+    new_style = CS.styles_by_rule(profiles)
+    order = {name: i for i, name in enumerate(CS.formation_order(profiles, new_style))}
     style_of = {}
     for h in horses:
         st = h.running_style if h.running_style in ("逃げ", "先行", "差し", "追込") else ""
@@ -307,7 +308,9 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
                        "has_data": e is not None, "live": lives.get(h.id),
                        "pace": {**race_d["pace"]["profiles"].get(h.name, {}), **race_d["pace"]["marks"].get(h.name, {})},
                        "pace_forecast": race_d["pace"]["forecast"], "pace_kind": race_d["pace"]["kind"],
-                       "pos_value": pos_values.get(h.name)})
+                       "pos_value": profiles[h.name]["rel"] if profiles.get(h.name) else None,
+                       "hana": profiles[h.name]["hana"] if profiles.get(h.name) else None,
+                       "pos_order": order.get(h.name)})
         rows.append(result)
     rows.sort(key=lambda r: r["total"], reverse=True)
     for i, r in enumerate(rows, start=1):
@@ -473,8 +476,17 @@ def rating_race(request: Request, race_id: int):
     course = CM.course_info(race.venue, race.surface, race.distance, rc.inout if rc else "")
     import race_class as RCL
     race_cls = RCL.classify(RCL.ranking_from_rows(rows), {r["horse"].umaban: r["horse"].odds for r in rows}) if rows else None
+    # 隊列の予想(前から。逃げはハナ率の高い順、ほかは位置の前から)
+    import course_style as CS
+    placed = sorted((r for r in rows if r.get("pos_order") is not None), key=lambda r: r["pos_order"])
+    formation = CS.formation_columns([{"umaban": r["horse"].umaban, "waku": r["horse"].waku,
+                                       "name": r["horse"].name, "style": r["entry"]["running_style"],
+                                       "rel": r["pos_value"], "hana": r["hana"]} for r in placed])
+    unplaced = [r for r in rows if r.get("pos_order") is None]
+    n_nige = sum(1 for r in placed if r["entry"]["running_style"] == "逃げ")
     return templates.TemplateResponse("rating_race.html", {
         "request": request, "race": race, "condition": info.condition if info else "", "course": course,
+        "formation": formation, "formation_unplaced": unplaced, "n_nige": n_nige,
         "race_cls": race_cls,
         "rows": rows, "going_choices": GOING_CHOICES, "has_model": bool(weights),
         "same_day": same_day, "has_finish": bool(finishes), "goings": goings, "odds_time": odds_time,

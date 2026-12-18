@@ -7,7 +7,7 @@
     <title>{% block title %}競馬予想アプリ{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/style.css?v={{ static_v('style.css') }}">
 </head>
 <body{% if read_only %} class="read-only"{% endif %}>
 <div class="app-layout">

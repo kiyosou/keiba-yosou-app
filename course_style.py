@@ -1,12 +1,16 @@
-"""脚質の予想(好走を重く見て、そのレースのメンバーの中で順位を付ける)と、
+"""脚質の予想(好走を重く見た過去の位置と、ハナを取った割合で、基準を決めて分ける)と、
 コースごとの「どの脚質が有利か」の表(走りの記録の2年分から自動で作る)。
 
 ■ 脚質の予想
-  ・馬ごとに、直近4走の「1角と4角の位置の平均」を、好走した走りほど重く見て平均する
+  ・馬ごとに直近4走を、好走した走りほど重く見る
       3着以内 … 3倍 / 人気以上の着順 … 2倍 / 大敗(10着以下か、人気より5つ以上下)… 0.3倍 / ほか … 1倍
-  ・そのレースのメンバーで、この値の小さい(前に行く)順に並べて
-      1〜2番目 = 逃げ / 3〜6番目 = 先行 / 7〜11番目 = 差し / 12番目〜 = 追込
-  (2年分・約6万走で、今回の4角の位置を「前走だけ」「平均だけ」より当てやすかったやり方)
+  ・ハナ率 = 1角(最初のコーナー)で先頭だった割合
+    位置   = 「1角と4角の位置の平均 ÷ 頭数」(前から何割のところか。頭数が違っても比べられる)
+  ・逃げ: ハナ率が 0.4 以上の馬のうち、いちばん高い1頭。ほかに 0.75 以上の馬がいれば、その馬も逃げ(競り合い)
+          0.4 以上の馬がいなければ、逃げは0頭(先行馬の誰かが押し出されて先頭になる)
+  ・それ以外: 位置が 0.35 以下 = 先行 / 0.6 以下 = 差し / それより後ろ = 追込
+  (2年分・約6万走で調べた値。今回の脚質を当てた割合はメンバー内の順位で決めるやり方 38.5% → 44.4%。
+   今回の脚質は「1角で先頭 = 逃げ、ほかは4角の位置 ÷ 頭数が 1/3 まで先行・2/3 まで差し・その後ろ追込」で数えた)
 
 ■ コースの脚質の表
   ・過去のレースごとに、上のやり方でその時点の脚質を予想し、脚質ごとに3着内率を数える
@@ -44,32 +48,80 @@ def _good_weight(finish: int | None, pop: int | None) -> float:
     return 1.0
 
 
-def position_value(runs: list[dict], min_runs: int = MIN_RUNS) -> float | None:
-    """直近の走り(新しい順の dict。corners・finish・popularity を使う)から、前に行く位置の目安。
-    小さいほど前。位置の分かる走りが min_runs 走未満なら None。"""
-    total = weight = 0.0
+HANA_MIN = 0.4       # 逃げの候補になるハナ率
+HANA_DUEL = 0.75     # 2頭目以降も逃げにするハナ率(競り合い)
+SENKO_MAX = 0.35     # 位置(前から何割)がここまでなら先行
+SASHI_MAX = 0.6      # ここまでなら差し。後ろは追込
+
+
+def position_profile(runs: list[dict], min_runs: int = MIN_RUNS) -> dict | None:
+    """直近の走り(新しい順の dict。corners・field_size・finish・popularity を使う)から、
+    {"rel": 前から何割の位置(0〜1。小さいほど前), "hana": ハナ率}。位置の分かる走りが min_runs 走未満なら None。"""
+    rel = hana = weight = 0.0
     used = 0
     for r in runs:
         c = [int(x) for x in re.findall(r"\d+", r.get("corners") or "")]
-        if not c:
+        n = _num(r.get("field_size"))
+        if not c or not n:
             continue
         w = _good_weight(_num(r.get("finish")), r.get("popularity"))
-        total += (c[0] + c[-1]) / 2 * w
+        rel += min((c[0] + c[-1]) / 2 / n, 1.0) * w
+        hana += w if c[0] == 1 else 0.0
         weight += w
         used += 1
         if used >= RECENT:
             break
-    return total / weight if used >= min_runs and weight else None
+    if used < min_runs or not weight:
+        return None
+    return {"rel": rel / weight, "hana": hana / weight}
 
 
-def style_of_rank(rank: int) -> str:
-    return "逃げ" if rank <= 2 else "先行" if rank <= 6 else "差し" if rank <= 11 else "追込"
+def position_value(runs: list[dict], min_runs: int = MIN_RUNS) -> float | None:
+    """前に行く位置の目安(前から何割。小さいほど前)。分からなければ None。"""
+    p = position_profile(runs, min_runs)
+    return p["rel"] if p else None
 
 
-def styles_by_rank(values: dict) -> dict:
-    """{馬名: position_value} → {馬名: 脚質}。値の無い馬は入れない。"""
-    ordered = sorted((v, n) for n, v in values.items() if v is not None)
-    return {n: style_of_rank(i) for i, (_, n) in enumerate(ordered, start=1)}
+def styles_by_rule(profiles: dict) -> dict:
+    """{馬名: position_profile} → {馬名: 脚質}。値の無い馬は入れない。逃げは0頭のこともある。"""
+    known = {n: p for n, p in profiles.items() if p}
+    cand = sorted((n for n, p in known.items() if p["hana"] >= HANA_MIN),
+                  key=lambda n: (-known[n]["hana"], known[n]["rel"]))
+    nige = set(cand[:1]) | {n for n in cand[1:] if known[n]["hana"] >= HANA_DUEL}
+    out = {}
+    for n, p in known.items():
+        out[n] = ("逃げ" if n in nige else "先行" if p["rel"] <= SENKO_MAX
+                  else "差し" if p["rel"] <= SASHI_MAX else "追込")
+    return out
+
+
+def formation_order(profiles: dict, styles: dict) -> list:
+    """隊列の予想の並び(前から): 逃げ(ハナ率の高い順) → ほかは位置の前から。"""
+    known = [n for n, p in profiles.items() if p]
+    return sorted(known, key=lambda n: (0 if styles.get(n) == "逃げ" else 1,
+                                        -profiles[n]["hana"] if styles.get(n) == "逃げ" else profiles[n]["rel"]))
+
+
+PAIR_GAP = 0.07      # 位置(前から何割)の差がこれ以内なら、並んで走る(併走)とみる
+
+
+def formation_columns(horses: list) -> list:
+    """隊列の図の列。horses = [{"umaban", "waku", "style", "rel"}, ...] を前から並べたもの。
+    脚質ごとに区切り、その中で位置の近い2頭だけを1列(内と外)にする。離れた馬は1頭で真ん中。
+    内は馬番の小さいほう(内枠のほうが内に入りやすい)。
+    返り値: [{"style": 脚質, "cols": [{"inner": 馬, "outer": 馬 or None}, ...]}, ...]"""
+    groups = []
+    for h in horses:
+        if not groups or groups[-1]["style"] != h["style"]:
+            groups.append({"style": h["style"], "cols": []})
+        cols = groups[-1]["cols"]
+        last = cols[-1] if cols else None
+        if last and last["outer"] is None and abs(h["rel"] - last["inner"]["rel"]) <= PAIR_GAP:
+            a, b = sorted((last["inner"], h), key=lambda x: x["umaban"] or 99)
+            last["inner"], last["outer"] = a, b
+        else:
+            cols.append({"inner": h, "outer": None})
+    return groups
 
 
 def dist_band(distance) -> str:
@@ -88,13 +140,13 @@ def build_table(session) -> dict:
     from rating_models import RunRecord
     rows = session.exec(select(RunRecord.horse_name, RunRecord.date, RunRecord.venue, RunRecord.surface,
                                RunRecord.distance, RunRecord.class_text, RunRecord.finish,
-                               RunRecord.popularity, RunRecord.corners)).all()
+                               RunRecord.popularity, RunRecord.corners, RunRecord.field_size)).all()
     by_horse: dict[str, list] = {}
     races: dict[tuple, list] = {}
-    for name, date, venue, surface, dist, cls, fin, pop, corners in rows:
+    for name, date, venue, surface, dist, cls, fin, pop, corners, field in rows:
         if venue not in JRA_VENUES or "障害" in (cls or "") or surface not in ("芝", "ダート") or not dist:
             continue
-        run = {"date": date, "corners": corners, "finish": fin, "popularity": pop}
+        run = {"date": date, "corners": corners, "finish": fin, "popularity": pop, "field_size": field}
         by_horse.setdefault(name, []).append(run)
         races.setdefault((date, venue, surface, dist, cls or ""), []).append((name, run))
     for lst in by_horse.values():
@@ -107,12 +159,12 @@ def build_table(session) -> dict:
         values = {}
         for name, run in members:
             prior = [r for r in by_horse.get(name, []) if r["date"] < date]
-            values[name] = position_value(prior)
+            values[name] = position_profile(prior)
         known = {n: v for n, v in values.items() if v is not None}
         if len(known) < len(members) * 0.7:
             continue
         n_races += 1
-        styles = styles_by_rank(known)
+        styles = styles_by_rule(known)
         band = dist_band(dist)
         for name, run in members:
             st = styles.get(name)

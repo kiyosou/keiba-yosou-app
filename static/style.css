@@ -1144,12 +1144,14 @@ body.read-only .results-table th:last-child, body.read-only .results-table td:la
 .hm-cls-bar > i { position: absolute; left: 66.7%; top: -4px; bottom: -4px; border-left: 2px solid var(--text); }
 .hm-cls-rate strong { text-align: right; }
 
-/* レーティング: 隊列の予想(先頭 → 後方) */
-.formation { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0.8rem 0 0.4rem; padding: 0.7rem 0.8rem; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.formation-end { font-weight: 700; font-size: 0.85rem; padding-top: 0.3rem; white-space: nowrap; }
+/* レーティング: 隊列の予想(左が先頭、上が外・下が内) */
+.formation-head { display: flex; gap: 0.8rem; align-items: baseline; flex-wrap: wrap; margin-top: 0.8rem; }
+.formation { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0.4rem 0 0.4rem; padding: 0.7rem 0.8rem; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.formation-end { font-weight: 700; font-size: 0.85rem; align-self: center; white-space: nowrap; }
 .formation-group { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; padding: 0 0.6rem; border-left: 1px dashed var(--border); }
 .formation-group:first-of-type { border-left: none; }
-.formation-horses { display: flex; gap: 0.3rem; flex-wrap: nowrap; }
+.formation-cols { display: flex; gap: 0.3rem; align-items: center; min-height: 4.6rem; }
+.formation-col { display: flex; flex-direction: column; gap: 0.25rem; justify-content: center; }
 .formation-label { font-size: 0.78rem; color: var(--text-muted); }
 .formation-nige .formation-label { color: #B0201E; font-weight: 700; }
 .formation-note { margin: 0.2rem 0 0.6rem; }

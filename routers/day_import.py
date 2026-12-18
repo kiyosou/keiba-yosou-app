@@ -182,8 +182,10 @@ def backfill_runs():
     from database import engine
     import run_store
     import app_cache
+    from database import refresh_styles
     with Session(engine) as session:
         n = run_store.backfill_from_results(session)
-    if n:
+    restyled = refresh_styles()       # 脚質の決め方を変えたときのため、違うものだけ入れ直す
+    if n or restyled:
         app_cache.clear("style_idx", "course_style", "rr_rows", "level_index")
-    return JSONResponse({"added": n})
+    return JSONResponse({"added": n, "restyled": restyled})

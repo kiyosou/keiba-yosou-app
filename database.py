@@ -50,16 +50,22 @@ def _add_indexes():
 
 
 # あとから足した列。前からあるテーブルには無いので、無ければ足す(何度動かしても大丈夫)。
-# 走りの脚質(runrecord.style)は、4角の位置から決める(1〜2番手 逃げ / 3〜6 先行 / 7〜11 差し / 12〜 追込。
-# parsing.infer_running_style と同じ)。空のものだけ埋めるので、2回目からはほぼ何もしない。
-FILL_STYLE_SQL = """
-UPDATE runrecord SET style = CASE
-    WHEN substring(corners from '(\\d+)\\D*$')::int <= 2 THEN '逃げ'
+# 走りの脚質(runrecord.style)は、run_store.style_from_corners と同じ決め方:
+# 1角(最初のコーナー)で先頭 = 逃げ。ほかは4角の位置 ÷ 頭数で 1/3 まで先行・2/3 まで差し・その後ろ追込
+# (頭数が分からなければ 6・11番手で分ける)。
+STYLE_CASE = """CASE
+    WHEN substring(corners from '^\\D*(\\d+)')::int = 1 THEN '逃げ'
+    WHEN COALESCE(substring(field_size from '\\d+'), '0')::int > 0 THEN CASE
+        WHEN substring(corners from '(\\d+)\\D*$')::float / substring(field_size from '\\d+')::int <= 1.0 / 3 THEN '先行'
+        WHEN substring(corners from '(\\d+)\\D*$')::float / substring(field_size from '\\d+')::int <= 2.0 / 3 THEN '差し'
+        ELSE '追込' END
     WHEN substring(corners from '(\\d+)\\D*$')::int <= 6 THEN '先行'
     WHEN substring(corners from '(\\d+)\\D*$')::int <= 11 THEN '差し'
-    ELSE '追込' END
-WHERE style = '' AND corners ~ '\\d'
-"""
+    ELSE '追込' END"""
+# 空のものだけ埋める(起動のたび。2回目からはほぼ何もしない)
+FILL_STYLE_SQL = f"UPDATE runrecord SET style = {STYLE_CASE} WHERE style = '' AND corners ~ '\\d'"
+# 決め方を変えたときに、全部を今の決め方で入れ直す(違うものだけ書き換える)
+REFRESH_STYLE_SQL = f"UPDATE runrecord SET style = {STYLE_CASE} WHERE corners ~ '\\d' AND style IS DISTINCT FROM {STYLE_CASE}"
 
 
 def _add_columns():
@@ -74,3 +80,12 @@ def _add_columns():
                 print(f"[脚質] 走りの記録 {n} 件に、実際に走った脚質を入れました")
     except Exception as e:
         print(f"[注意] 走りの脚質の列を用意できませんでした: {e}")
+
+
+def refresh_styles() -> int:
+    """走りの脚質を今の決め方で入れ直す。書き換えた数を返す。"""
+    from sqlalchemy import text
+    if database_url.startswith("sqlite"):
+        return 0
+    with engine.begin() as conn:
+        return conn.execute(text(REFRESH_STYLE_SQL)).rowcount

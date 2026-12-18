@@ -84,24 +84,34 @@
     {% set pl = {'high':'ハイ','solo':'単騎','slow':'スロー'}.get(rows[0].pace_kind, 'ミドル') %}
     <h2 class="bias-title">展開の予想 <span class="pace-tag pace-{{ {'ハイ':'high','単騎':'solo','スロー':'slow'}.get(pl, 'mid') }}">{{ pl }}</span></h2>
     <p>{{ rows[0].pace_forecast or "飛び抜けた特徴はない → 平均的なペースになりそう" }}</p>
-    {# 隊列の予想: 直近4走の位置(好走ほど重く見る)の前から順に、予想した脚質ごとに並べる #}
-    {% set placed = rows | rejectattr("pos_value", "none") | sort(attribute="pos_value") | list %}
-    {% if placed %}
-    <div class="formation" aria-label="隊列の予想">
+    {# 隊列の予想: 前(左)から。並んで走りそうな2頭だけ内(下)と外(上)に分け、ほかは1頭で真ん中 #}
+    {% if formation %}
+    <div class="formation-head">
+        <strong>隊列の予想</strong>
+        <span class="muted-text">{% if n_nige == 0 %}逃げ馬なし → 先行馬の誰かが押し出されて先頭(ペースは落ち着きやすい){% elif n_nige == 1 %}逃げ馬は1頭{% else %}逃げ馬が{{ n_nige }}頭 → 先頭争いになりやすい{% endif %}</span>
+    </div>
+    <div class="formation" aria-label="隊列の予想(左が先頭、下が内)">
         <span class="formation-end">先頭</span>
-        {% for st in ["逃げ", "先行", "差し", "追込"] %}
-        {% set grp = placed | selectattr("entry.running_style", "equalto", st) | list %}
-        {% if grp %}
-        <div class="formation-group formation-{{ {'逃げ':'nige','先行':'senko','差し':'sashi','追込':'oikomi'}[st] }}">
-            <div class="formation-horses">{% for r in grp %}<span class="formation-horse" title="{{ r.horse.name }}">{{ uma(r.horse.umaban, r.horse.waku, rows|length) }}</span>{% endfor %}</div>
-            <div class="formation-label">{{ st }}</div>
+        {% for g in formation %}
+        <div class="formation-group formation-{{ {'逃げ':'nige','先行':'senko','差し':'sashi','追込':'oikomi'}[g.style] }}">
+            <div class="formation-cols">
+                {% for c in g.cols %}
+                <div class="formation-col">
+                    {% if c.outer %}
+                    <span class="formation-horse" title="{{ c.outer.name }}(外)">{{ uma(c.outer.umaban, c.outer.waku, rows|length) }}</span>
+                    <span class="formation-horse" title="{{ c.inner.name }}(内)">{{ uma(c.inner.umaban, c.inner.waku, rows|length) }}</span>
+                    {% else %}
+                    <span class="formation-horse" title="{{ c.inner.name }}">{{ uma(c.inner.umaban, c.inner.waku, rows|length) }}</span>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="formation-label">{{ g.style }}</div>
         </div>
-        {% endif %}
         {% endfor %}
         <span class="formation-end">後方</span>
     </div>
-    {% set unknown = rows | selectattr("pos_value", "none") | list %}
-    {% if unknown %}<p class="muted-text formation-note">位置の分からない馬(新馬など): {% for r in unknown %}{{ uma(r.horse.umaban, r.horse.waku, rows|length) }} {% endfor %}</p>{% endif %}
+    <p class="muted-text formation-note">上が外・下が内(並んで走りそうな馬だけ2段)。{% if formation_unplaced %} 位置の分からない馬(新馬など): {% for r in formation_unplaced %}{{ uma(r.horse.umaban, r.horse.waku, rows|length) }} {% endfor %}{% endif %}</p>
     {% endif %}
     <div class="pace-groups">
         {% for key, icon, label in [("ten_rank", "🏃", "逃げ・先行(テンが速い)"), ("makuri_rank", "⤴", "まくり(4角までに位置を上げる)"), ("agari_rank", "⚡", "末脚(上がりが速い)")] %}

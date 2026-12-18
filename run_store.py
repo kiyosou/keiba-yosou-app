@@ -22,12 +22,22 @@ def existing_runs(session, names: list[str]) -> dict:
             for r in session.exec(select(RunRecord).where(RunRecord.horse_name.in_(names))).all()}
 
 
-def style_from_corners(corners: str) -> str:
-    """通過順(例 "3-3-2-1")の最後のコーナーの位置から、その走りの脚質。分からなければ空。"""
+def style_from_corners(corners: str, field_size=None) -> str:
+    """その走りで実際に走った脚質。1角(最初のコーナー)で先頭 = 逃げ。
+    ほかは4角の位置 ÷ 頭数で、1/3 まで 先行 / 2/3 まで 差し / その後ろ 追込(頭数が分からなければ 6・11番手で分ける)。"""
     import re
-    from parsing import infer_running_style
-    nums = re.findall(r"\d+", corners or "")
-    return infer_running_style(int(nums[-1])) if nums else ""
+    nums = [int(x) for x in re.findall(r"\d+", corners or "")]
+    if not nums:
+        return ""
+    if nums[0] == 1:
+        return "逃げ"
+    m = re.match(r"\s*(\d+)", str(field_size or ""))
+    n = int(m.group(1)) if m else 0
+    last = nums[-1]
+    if n:
+        x = last / n
+        return "先行" if x <= 1 / 3 else "差し" if x <= 2 / 3 else "追込"
+    return "先行" if last <= 6 else "差し" if last <= 11 else "追込"
 
 
 def _fill_missing(rec: RunRecord, values: dict) -> bool:
@@ -58,7 +68,7 @@ def upsert_runs(session, name: str, past_races: list[dict], known: dict) -> int:
             "final_3f": pr.get("final_3f", ""), "jockey": pr.get("jockey", ""),
             "weight": pr.get("weight"), "popularity": pr.get("popularity"),
         }
-        values["style"] = style_from_corners(values["corners"])
+        values["style"] = style_from_corners(values["corners"], values.get("field_size"))
         rec = known.get((name, pr["date"]))
         if rec:
             if _fill_missing(rec, values):
@@ -109,7 +119,7 @@ def record_result(session, race, horse_name: str, finish: str, field_size: int, 
         "corners": corners, "final_3f": final_3f, "jockey": jockey, "weight": weight,
         "popularity": popularity,
     }
-    values["style"] = style_from_corners(values["corners"])
+    values["style"] = style_from_corners(values["corners"], values.get("field_size"))
     rec = known.get((horse_name, race.date))
     if rec:
         if _fill_missing(rec, values):
@@ -155,7 +165,7 @@ def migrate_past_runs(session) -> int:
                   "surface": p.surface, "distance": p.distance, "going": p.going, "time_str": p.time_str,
                   "time_seconds": p.time_seconds, "corners": p.corners, "final_3f": p.final_3f,
                   "jockey": p.jockey, "weight": p.weight, "popularity": pops.get((p.horse_id, p.run_index))}
-        values["style"] = style_from_corners(values["corners"])
+        values["style"] = style_from_corners(values["corners"], values.get("field_size"))
         rec = seen.get((name, p.date))
         if rec:
             _fill_missing(rec, values)
@@ -208,7 +218,7 @@ def backfill_from_results(session) -> int:
             finish=str(finish), field_size=str(field[rid]), surface=surface, distance=race.distance,
             going=race.track_condition or "", time_str=time_str or "", time_seconds=secs(time_str),
             corners=corners or "", final_3f=f3 or "", jockey=e.jockey if e else "", weight=e.weight if e else None,
-            popularity=pops.get(hid), source="結果", style=style_from_corners(corners)))
+            popularity=pops.get(hid), source="結果", style=style_from_corners(corners, field[rid])))
         have.add((name, race.date))
         added += 1
         if added % 500 == 0:
