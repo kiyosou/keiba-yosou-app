@@ -2,8 +2,8 @@
 {% block title %}{{ race.venue }}{{ race.race_number }}R レーティング{% endblock %}
 {% block content %}
 {% from "uma.html" import uma %}
-<h1>{{ race.date }} {{ race.venue }}{{ race.race_number }}R {{ strip_grade(race.race_name) }}{% set g = grade_of(race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</h1>
-<p class="muted-text">{{ condition }} ／ {{ race.surface }}{{ race.distance }}m ／ 馬場: {{ race.track_condition or "未設定" }}{% if odds_time %} ／ オッズ {{ odds_time }} 取り込み{% endif %}</p>
+<h1>{{ race.venue }}{{ race.race_number }}R {{ strip_grade(race.race_name) }}{% set g = grade_of(race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</h1>
+<p class="muted-text">{{ race.date }} ／ {{ race.surface }}{{ race.distance }}m ／ {{ condition }} ／ 馬場: {{ race.track_condition or "未設定" }}{% if odds_time %} ／ オッズ {{ odds_time }} 取り込み{% endif %}</p>
 {% if race_cls %}<p class="cls-line"><span class="cls-mark cls-{{ race_cls.key }}">{{ race_cls.mark }}</span><strong>{{ race_cls.label }}レース</strong> <span class="muted-text">{{ race_cls.reason }}</span></p>{% endif %}
 {% if course.chips %}<p class="course-chips">{% for c in course.chips %}<span class="course-chip {{ 'chip-steep' if c == '急坂' else ('chip-turf' if c == '芝スタート' else '') }}">{{ c }}</span>{% endfor %}</p>{% endif %}
 
@@ -84,6 +84,25 @@
     {% set pl = {'high':'ハイ','solo':'単騎','slow':'スロー'}.get(rows[0].pace_kind, 'ミドル') %}
     <h2 class="bias-title">展開の予想 <span class="pace-tag pace-{{ {'ハイ':'high','単騎':'solo','スロー':'slow'}.get(pl, 'mid') }}">{{ pl }}</span></h2>
     <p>{{ rows[0].pace_forecast or "飛び抜けた特徴はない → 平均的なペースになりそう" }}</p>
+    {# 隊列の予想: 直近4走の位置(好走ほど重く見る)の前から順に、予想した脚質ごとに並べる #}
+    {% set placed = rows | rejectattr("pos_value", "none") | sort(attribute="pos_value") | list %}
+    {% if placed %}
+    <div class="formation" aria-label="隊列の予想">
+        <span class="formation-end">先頭</span>
+        {% for st in ["逃げ", "先行", "差し", "追込"] %}
+        {% set grp = placed | selectattr("entry.running_style", "equalto", st) | list %}
+        {% if grp %}
+        <div class="formation-group formation-{{ {'逃げ':'nige','先行':'senko','差し':'sashi','追込':'oikomi'}[st] }}">
+            <div class="formation-horses">{% for r in grp %}<span class="formation-horse" title="{{ r.horse.name }}">{{ uma(r.horse.umaban, r.horse.waku, rows|length) }}</span>{% endfor %}</div>
+            <div class="formation-label">{{ st }}</div>
+        </div>
+        {% endif %}
+        {% endfor %}
+        <span class="formation-end">後方</span>
+    </div>
+    {% set unknown = rows | selectattr("pos_value", "none") | list %}
+    {% if unknown %}<p class="muted-text formation-note">位置の分からない馬(新馬など): {% for r in unknown %}{{ uma(r.horse.umaban, r.horse.waku, rows|length) }} {% endfor %}</p>{% endif %}
+    {% endif %}
     <div class="pace-groups">
         {% for key, icon, label in [("ten_rank", "🏃", "逃げ・先行(テンが速い)"), ("makuri_rank", "⤴", "まくり(4角までに位置を上げる)"), ("agari_rank", "⚡", "末脚(上がりが速い)")] %}
         <div class="pace-group">

@@ -165,3 +165,53 @@ def migrate_past_runs(session) -> int:
     session.add_all(list(seen.values()))
     session.commit()
     return len(seen)
+
+
+def backfill_from_results(session) -> int:
+    """結果(ActualResult)はあるのに、走りの記録(RunRecord)が無い走りを足す。足した数を返す。
+    走りの記録ができる前に取り込んだ結果は、記録に入っていない(新馬戦だけ走った馬などは過去走なしに見える)。"""
+    import re
+    from collections import Counter
+    from models import ActualResult, Race
+    from rating_models import RaceInfo, HorseEntry, HorseLive
+
+    have = set(session.exec(select(RunRecord.horse_name, RunRecord.date)).all())
+    rows = session.exec(select(ActualResult.race_id, ActualResult.horse_name, ActualResult.finish_position,
+                               ActualResult.time, ActualResult.corner_positions, ActualResult.final_3f)).all()
+    field = Counter(r[0] for r in rows)
+    race_ids = list(field)
+    races = {r.id: r for r in session.exec(select(Race).where(Race.id.in_(race_ids))).all()} if race_ids else {}
+    todo = [r for r in rows if r[0] in races and (r[1], races[r[0]].date) not in have and r[2] and r[2] < 90]
+    if not todo:
+        return 0
+    ids = list({r[0] for r in todo})
+    horse_id = {(h.race_id, h.name): h.id for h in session.exec(select(Horse).where(Horse.race_id.in_(ids))).all()}
+    hids = list(horse_id.values()) or [-1]
+    entries = {e.horse_id: e for e in session.exec(select(HorseEntry).where(HorseEntry.horse_id.in_(hids))).all()}
+    pops = {l.horse_id: l.popularity for l in session.exec(select(HorseLive).where(HorseLive.horse_id.in_(hids))).all()}
+    infos = {i.race_id: i.condition for i in session.exec(select(RaceInfo).where(RaceInfo.race_id.in_(ids))).all()}
+
+    def secs(text):
+        m = re.match(r"(?:(\d+):)?(\d+)\.(\d)", text or "")
+        return int(m.group(1) or 0) * 60 + int(m.group(2)) + int(m.group(3)) / 10 if m else 0.0
+
+    added = 0
+    for rid, name, finish, time_str, corners, f3 in todo:
+        race = races[rid]
+        if (name, race.date) in have:
+            continue
+        hid = horse_id.get((rid, name))
+        e = entries.get(hid)
+        surface = "ダート" if (race.surface or "").startswith("ダ") else ("芝" if race.surface else "")
+        session.add(RunRecord(
+            horse_name=name, date=race.date, venue=race.venue, class_text=infos.get(rid) or race.race_name,
+            finish=str(finish), field_size=str(field[rid]), surface=surface, distance=race.distance,
+            going=race.track_condition or "", time_str=time_str or "", time_seconds=secs(time_str),
+            corners=corners or "", final_3f=f3 or "", jockey=e.jockey if e else "", weight=e.weight if e else None,
+            popularity=pops.get(hid), source="結果", style=style_from_corners(corners)))
+        have.add((name, race.date))
+        added += 1
+        if added % 500 == 0:
+            session.commit()
+    session.commit()
+    return added

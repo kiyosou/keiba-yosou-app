@@ -60,14 +60,22 @@
         {% endfor %}
     </div>
 
+    {% if d.prev and d.prev.cls_rates %}
     <div class="hm-card">
-        <h2>{% if d.is_today %}今日の{% endif %}レースの内わけ</h2>
-        <div class="hm-counts">
-            {% for k, label, c in d.cls_meta %}
-            <div class="hm-count hm-cls-{{ k }}"><div class="hm-count-label">{{ label }}</div><div class="hm-count-num">{{ c }}</div></div>
+        <h2>{{ d.prev.label }}の区分ごとの回収率</h2>
+        <div class="hm-cls-rates">
+            {% for c in d.prev.cls_rates %}
+            <div class="hm-cls-rate">
+                <span class="hm-cls hm-cls-{{ c.key }}">{{ c.label }}</span>
+                <span class="hm-cls-bar"><span style="width: {{ [c.rate, 150]|min / 1.5 }}%" class="{{ 'hm-cls-bar-plus' if c.rate >= 100 else '' }}"></span><i></i></span>
+                <strong class="{{ 'stat-hit' if c.rate >= 100 else '' }}">{{ c.rate }}%</strong>
+                <span class="hm-sub">{{ c.races }}R</span>
+            </div>
             {% endfor %}
         </div>
+        <p class="hm-sub">縦の線が100%(元が取れる線)。AIの記録した予想で計算</p>
     </div>
+    {% endif %}
 </section>
 
 <aside class="hm-side">

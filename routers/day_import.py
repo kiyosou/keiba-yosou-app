@@ -172,3 +172,18 @@ def day_import_result(request: Request, job_id: str):
         "request": request, "groups": job["groups"], "errors": job["errors"],
         "error": error, "raw_text": "",
     })
+
+
+@router.post("/day-import/backfill-runs")
+def backfill_runs():
+    """結果はあるのに走りの記録に入っていない走りを足す(何度動かしても大丈夫)。"""
+    from fastapi.responses import JSONResponse
+    from sqlmodel import Session
+    from database import engine
+    import run_store
+    import app_cache
+    with Session(engine) as session:
+        n = run_store.backfill_from_results(session)
+    if n:
+        app_cache.clear("style_idx", "course_style", "rr_rows", "level_index")
+    return JSONResponse({"added": n})

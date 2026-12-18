@@ -6,6 +6,11 @@
     <p id="status-text">準備中...</p>
     <progress id="progress-bar" value="0" max="100" style="width:100%; height:1.5rem;"></progress>
     <p id="result-text"></p>
+    <div id="warn-box" hidden>
+        <p><strong>注意</strong>: 距離とタイムの並びが不自然なところがあります(取り込みはしました)。</p>
+        <ul id="warn-list"></ul>
+        <a href="/standard-times">基準タイムの一覧へ</a>
+    </div>
 </div>
 
 <script>
@@ -26,10 +31,18 @@ async function checkProgress() {
     }
 
     if (data.finished) {
-        resultText.textContent = `完了しました。${data.imported_count}件取り込みました。`;
-        setTimeout(() => {
-            window.location.href = `/standard-times`;
-        }, 1500);
+        resultText.textContent = data.error ? `エラー: ${data.error}` : `完了しました。${data.imported_count}件取り込みました。`;
+        const warns = data.warnings || [];
+        if (warns.length) {
+            // 注意があるときは、読めるように画面を移らない
+            const ul = document.getElementById('warn-list');
+            warns.forEach(w => { const li = document.createElement('li'); li.textContent = w; ul.appendChild(li); });
+            document.getElementById('warn-box').hidden = false;
+        } else if (!data.error) {
+            setTimeout(() => {
+                window.location.href = `/standard-times`;
+            }, 1500);
+        }
     } else {
         setTimeout(checkProgress, 500);
     }

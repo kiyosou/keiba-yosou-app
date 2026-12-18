@@ -100,15 +100,17 @@ def run_import(venue: str, content: bytes):
                     print(f"[基準タイム取り込み] シート'{sheet_name}'で必要な見出しが見つからずスキップしました")
                     continue
 
+                seen = set()        # このシートで読んだ (年齢, クラス)。2回目からは別の表なので読まない
                 for row in rows_iter:
                     if not row or not row[0]:
                         continue
                     age, race_class = row[0], row[1]
                     age = unicodedata.normalize("NFKC", str(age)).strip() if age else age
                     race_class = unicodedata.normalize("NFKC", str(race_class)).strip() if race_class else race_class
-                    if not age or not race_class:
+                    if not age or not race_class or age == "年齢" or (age, race_class) in seen:
                         import_progress["done"] += 1
                         continue
+                    seen.add((age, race_class))
 
                     race_count = row[idx_race_count] or 0
                     winner_time = str(row[idx_winner_time]) if row[idx_winner_time] else ""
@@ -141,6 +143,12 @@ def run_import(venue: str, content: bytes):
                     if import_progress["done"] % 20 == 0:
                         print(f"[基準タイム取り込み] {import_progress['done']}/{total_rows}件 読み込み済み")
 
+            # 距離が長いほど遅いはず。長い距離のほうが速い・遅すぎる(200mあたり9〜16秒の外)ところは、シート名の間違いかもしれない
+            warnings = _order_warnings(new_records)
+            import_progress["warnings"] = warnings
+            for w in warnings:
+                print(f"[基準タイム取り込み] 注意: {w}")
+
             # ここでまとめて保存する
             print(f"[基準タイム取り込み] {len(new_records)}件をまとめて保存しています...")
             session.bulk_save_objects(new_records)
@@ -160,6 +168,26 @@ def run_import(venue: str, content: bytes):
         import_progress["finished"] = True
 
 
+def _order_warnings(records) -> list[str]:
+    """同じ馬場・年齢・クラスで距離の順に並べて、タイムの伸び方が不自然なところを返す。
+    (レース数が3未満の条件は、たまたまのことが多いので見ない)"""
+    groups = {}
+    for r in records:
+        if r.winner_time_seconds and r.race_count >= 3:
+            groups.setdefault((r.surface, r.course_type, r.age, r.race_class), []).append(r)
+    out = []
+    for (surface, ctype, age, cls), rows in groups.items():
+        rows.sort(key=lambda r: r.distance)
+        for a, b in zip(rows, rows[1:]):
+            if b.distance == a.distance:
+                continue
+            per200 = (b.winner_time_seconds - a.winner_time_seconds) / (b.distance - a.distance) * 200
+            if not 9 <= per200 <= 16:
+                out.append(f"{surface}{a.distance}{ctype}→{surface}{b.distance}{ctype}({age}{cls}): "
+                           f"{a.winner_time}→{b.winner_time}。シートの距離が入れ替わっていないか確認してください")
+    return out
+
+
 @router.get("/standard-times/import")
 def standard_time_import_page(request: Request):
     return templates.TemplateResponse("standard_time_import.html", {
@@ -170,9 +198,23 @@ def standard_time_import_page(request: Request):
 @router.post("/standard-times/import")
 async def standard_time_import(venue: str = Form(...), file: UploadFile = File(...)):
     content = await file.read()
-    import_progress.update({"total": 0, "done": 0, "finished": False, "imported_count": 0, "error": ""})
+    import_progress.update({"total": 0, "done": 0, "finished": False, "imported_count": 0, "error": "", "warnings": []})
     thread = threading.Thread(target=run_import, args=(venue, content))
     thread.start()
+    return RedirectResponse(url="/standard-times/import/progress", status_code=303)
+
+
+@router.post("/standard-times/import-saved")
+def standard_time_import_saved(venue: str = Form(...)):
+    """「データ/基準タイム」に置いてある、その競馬場のExcel(名前が競馬場名で始まるもの)を取り込む。"""
+    from jra_fetch import data_dir
+    folder = data_dir() / "基準タイム"
+    files = sorted(folder.glob(f"{venue}*.xlsx")) if venue in VENUES else []
+    if not files:
+        return RedirectResponse(url="/standard-times/import?error=" + venue + "のExcelが見つかりません", status_code=303)
+    content = files[0].read_bytes()
+    import_progress.update({"total": 0, "done": 0, "finished": False, "imported_count": 0, "error": "", "warnings": []})
+    threading.Thread(target=run_import, args=(venue, content)).start()
     return RedirectResponse(url="/standard-times/import/progress", status_code=303)
 
 

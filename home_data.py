@@ -101,9 +101,30 @@ def _prev_day_stats(session, date: str):
         n += 1
         win += fin == 1
         top3 += fin <= 3
+    # 区分ごとの回収率(記録した順位と、そのレースのオッズで区分を決める。的中率の画面と同じ決め方)
+    import race_class as RCL
+    odds_by = {}
+    for rid_, um, od in session.exec(select(Horse.race_id, Horse.umaban, Horse.odds)
+                                     .where(Horse.race_id.in_(ids))).all():
+        if um:
+            odds_by.setdefault(rid_, {})[um] = od
+    by_cls = {}
+    for rid in ids:
+        if rid not in settles or rid not in snaps:
+            continue
+        c = RCL.classify(snaps[rid], odds_by.get(rid, {}))
+        row = by_cls.setdefault(c["key"], {"invest": 0, "return": 0, "races": 0})
+        row["invest"] += settles[rid]["invest"]
+        row["return"] += settles[rid]["return"] or 0
+        row["races"] += 1
+    cls_rates = [{"key": k, "label": RCL.CLASSES[k]["label"], "races": v["races"],
+                  "rate": round(v["return"] * 100 / v["invest"]) if v["invest"] else 0}
+                 for k, v in by_cls.items()]
+    cls_rates.sort(key=lambda x: -x["rate"])
     return {"date": prev, "label": _day_label(prev), "invest": invest, "return": ret,
             "rate": round(ret * 100 / invest), "races": len([i for i in ids if i in settles]),
-            "win_rate": round(win * 100 / n) if n else None, "top3_rate": round(top3 * 100 / n) if n else None}
+            "win_rate": round(win * 100 / n) if n else None, "top3_rate": round(top3 * 100 / n) if n else None,
+            "cls_rates": cls_rates}
 
 
 def build(session) -> dict:

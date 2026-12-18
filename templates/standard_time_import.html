@@ -20,4 +20,19 @@
         </div>
     </form>
 </div>
+<div class="card">
+    <p>「データ/基準タイム」フォルダに置いてあるExcel(名前が競馬場名で始まるもの)から取り込むこともできます。</p>
+    <form action="/standard-times/import-saved" method="post" class="form-grid">
+        <label class="full">競馬場
+            <select name="venue" required>
+                {% for v in venues %}
+                <option value="{{ v }}">{{ v }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <div class="full">
+            <button type="submit">保存してあるExcelから取り込む</button>
+        </div>
+    </form>
+</div>
 {% endblock %}

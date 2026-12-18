@@ -279,7 +279,8 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
     # (1走しかない馬もその1走で順位に入れる。走りの無い馬だけ、出走表の脚質か前走の通過順から決める)
     import course_style as CS
     from day_data import guess_running_style
-    new_style = CS.styles_by_rank({h.name: CS.position_value(runs_by_horse.get(h.id, []), 1) for h in horses})
+    pos_values = {h.name: CS.position_value(runs_by_horse.get(h.id, []), 1) for h in horses}
+    new_style = CS.styles_by_rank(pos_values)
     style_of = {}
     for h in horses:
         st = h.running_style if h.running_style in ("逃げ", "先行", "差し", "追込") else ""
@@ -305,7 +306,8 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
         result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "",
                        "has_data": e is not None, "live": lives.get(h.id),
                        "pace": {**race_d["pace"]["profiles"].get(h.name, {}), **race_d["pace"]["marks"].get(h.name, {})},
-                       "pace_forecast": race_d["pace"]["forecast"], "pace_kind": race_d["pace"]["kind"]})
+                       "pace_forecast": race_d["pace"]["forecast"], "pace_kind": race_d["pace"]["kind"],
+                       "pos_value": pos_values.get(h.name)})
         rows.append(result)
     rows.sort(key=lambda r: r["total"], reverse=True)
     for i, r in enumerate(rows, start=1):
