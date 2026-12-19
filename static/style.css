@@ -32,6 +32,9 @@
 
 * { box-sizing: border-box; }
 
+/* iPhone の Safari が、横に長い表の文字を勝手に大きくしないようにする */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 body {
   background: var(--bg);
   color: var(--text);
