@@ -26,22 +26,33 @@ TTL = {
     "pace_table": 3600,     # 展開の指数に使う、コースごとの前半・上がりの平均
     "jockey_table": 3600,   # 芝・ダート別の上位騎手
     "level_index": 3600,    # 相手関係(レースごとの出走馬と、各馬の走りの順番)
-    "rr_rows": 600,         # 走りの記録の全件(上の3つを作るときに1回だけ読む)
+    "rr_rows": 120,         # 走りの記録の全件(上の3つを作るときに1回だけ読む。大きいので長く持たない)
     "style_idx": 3600,      # 馬一覧の脚質: 馬ごとの走りの通過順(新しい順)
     "course_style": 86400,  # コースごとの脚質の有利さ(走りの記録の全件から作る。取り込みのたびに作り直す)
 }
 
 
+_build_locks: dict[str, threading.Lock] = {}
+
+
 def get(key: str, loader):
-    """key のデータを返す。無いか古ければ loader() で読み直しておいておく。"""
+    """key のデータを返す。無いか古ければ loader() で読み直しておいておく。
+    同じ key を同時に作らない(画面がいくつも同時に開くと、重い集計を何個も同時に作ってメモリがあふれるため)。
+    2つめ以降は、1つめが作り終わるのを待って、それを使う。"""
     now = time.time()
     with _lock:
         hit = _store.get(key)
         if hit and now - hit[0] < TTL.get(key, 120):
             return hit[1]
-    value = loader()
-    with _lock:
-        _store[key] = (now, value)
+        build_lock = _build_locks.setdefault(key, threading.Lock())
+    with build_lock:
+        with _lock:                       # 待っている間に、ほかの人が作り終えていたらそれを使う
+            hit = _store.get(key)
+            if hit and time.time() - hit[0] < TTL.get(key, 120):
+                return hit[1]
+        value = loader()
+        with _lock:
+            _store[key] = (time.time(), value)
     return value
 
 
