@@ -83,7 +83,8 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         import app_cache
         from routers.rating import ensure_settings, load_standard_table, load_verdicts, unrated_race_ids
         fixed_all = fixed_settlements(session, bets)
-        if full:
+        import site_mode
+        if full and not site_mode.READ_ONLY:      # 全レースを計算し直すのは重いので、Render(見るだけ)ではしない
             no_rating = unrated_race_ids(session)
             ai_full = ai_settlements(session, bets, ensure_settings(session), load_standard_table(session),
                                      load_verdicts(session), no_rating)

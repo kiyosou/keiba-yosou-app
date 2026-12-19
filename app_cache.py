@@ -34,6 +34,58 @@ TTL = {
 
 _build_locks: dict[str, threading.Lock] = {}
 
+# データベースにも置いておく重い集計。PC(自分用)では作ったら保存し、Render(見るだけ)では作らずに読む。
+# Render は使えるメモリが512MBしかなく、走りの記録の全件(約9万件)から作ると、それだけであふれるため。
+PERSIST = {"pace_table", "jockey_table", "level_index", "course_style", "style_idx"}
+
+
+def _save_blob(key: str, value):
+    import pickle
+    import zlib
+    from datetime import datetime
+    from sqlmodel import Session
+    from database import engine
+    from rating_models import CacheBlob
+    try:
+        data = zlib.compress(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL), 6)
+        with Session(engine) as s:
+            row = s.get(CacheBlob, key) or CacheBlob(key=key)
+            row.data = data
+            row.updated_at = datetime.now().isoformat(timespec="seconds")
+            s.add(row)
+            s.commit()
+    except Exception as e:
+        print(f"[注意] 集計 {key} をデータベースに置けませんでした: {e}")
+
+
+def _load_blob(key: str):
+    """データベースに置いてある集計。無ければ None。"""
+    import pickle
+    import zlib
+    from sqlmodel import Session
+    from database import engine
+    from rating_models import CacheBlob
+    try:
+        with Session(engine) as s:
+            row = s.get(CacheBlob, key)
+            return pickle.loads(zlib.decompress(row.data)) if row and row.data else None
+    except Exception as e:
+        print(f"[注意] 集計 {key} をデータベースから読めませんでした: {e}")
+        return None
+
+
+def _persisted(key: str, loader):
+    """PERSIST の集計の読み方。見るだけのとき(Render)はデータベースから、自分用のときは作って保存する。"""
+    import site_mode
+    if site_mode.READ_ONLY:
+        value = _load_blob(key)
+        if value is not None:
+            return value
+        return loader()          # まだ置いていなければ、しかたなく作る
+    value = loader()
+    threading.Thread(target=_save_blob, args=(key, value), daemon=True).start()
+    return value
+
 
 def get(key: str, loader):
     """key のデータを返す。無いか古ければ loader() で読み直しておいておく。
@@ -50,7 +102,7 @@ def get(key: str, loader):
             hit = _store.get(key)
             if hit and time.time() - hit[0] < TTL.get(key, 120):
                 return hit[1]
-        value = loader()
+        value = _persisted(key, loader) if key in PERSIST else loader()
         with _lock:
             _store[key] = (time.time(), value)
     return value
