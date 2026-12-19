@@ -435,6 +435,9 @@ def rating_race(request: Request, race_id: int):
             for r, pm, pf, o in zip(rows, p_model, p_final, odds):
                 r["win_prob"] = round(pf * 100, 1)
                 r["ev"] = round(pf * o, 2) if o else None
+                # AIだけの勝率(オッズを使わず、能力値とルールだけで出したもの)と、それで見た期待値
+                r["ai_prob"] = round(pm * 100, 1)
+                r["ai_ev"] = round(pm * o, 2) if o else None
         elif weights:
             weights = None      # 古い学習結果(3着内のロジスティック回帰)は使わない
         finishes = finishes_for_race(session, race, data)
