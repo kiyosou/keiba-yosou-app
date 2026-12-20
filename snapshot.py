@@ -16,12 +16,12 @@ from rating_models import AiSnapshot
 
 def load_snapshots(session, race_ids=None) -> dict:
     """{race_id: [{"rank", "umaban", "name", "total"}, ...]}"""
-    q = select(AiSnapshot)
+    q = select(AiSnapshot.race_id, AiSnapshot.ranking_json)
     if race_ids is not None:
         if not race_ids:
             return {}
         q = q.where(AiSnapshot.race_id.in_(list(race_ids)))
-    return {s.race_id: json.loads(s.ranking_json or "[]") for s in session.exec(q).all()}
+    return {rid: json.loads(js or "[]") for rid, js in session.exec(q)}
 
 
 def make_snapshots(session, race_ids: list[int]) -> int:

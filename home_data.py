@@ -82,7 +82,7 @@ def _prev_day_stats(session, date: str):
         return None
     prev = max(d for _, d in rows)
     ids = [rid for rid, d in rows if d == prev]
-    settles = fixed_settlements(session, load_bets(session))
+    settles = fixed_settlements(session, load_bets(session), ids)     # その日の分だけ精算する
     invest = sum(settles[i]["invest"] for i in ids if i in settles)
     ret = sum(settles[i]["return"] or 0 for i in ids if i in settles)
     if not invest:

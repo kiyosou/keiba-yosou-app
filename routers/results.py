@@ -73,17 +73,21 @@ def results_stats(request: Request, src: str = "fixed", full: int = 0, frozen: i
         bets = load_bets(session)
         snaps = load_snapshots(session)
         races = {r.id: r for r in session.exec(select(Race)).all()}
-        conds = {ri.race_id: ri.condition for ri in session.exec(select(RaceInfo)).all()}
+        conds = dict(session.exec(select(RaceInfo.race_id, RaceInfo.condition)).all())
         pays: dict[int, dict] = {}
-        for p in session.exec(select(Payout).where(Payout.kind.in_(["単勝", "複勝", "ワイド", "馬連", "馬単", "3連複", "3連単"]))).all():
-            pays.setdefault(p.race_id, {})[(p.kind, p.combo)] = p.amount
+        for rid_, kind_, combo_, amount_ in session.exec(
+                select(Payout.race_id, Payout.kind, Payout.combo, Payout.amount)
+                .where(Payout.kind.in_(["単勝", "複勝", "ワイド", "馬連", "馬単", "3連複", "3連単"]))):
+            pays.setdefault(rid_, {})[(kind_, combo_)] = amount_
         mine = load_my_bets(session, list(pays)) if src == "me" else {}
 
         # 全期間の回収率: AI(予想を固定) / AI(今の設定。重いので「計算する」を押したとき) / 自分
         import app_cache
         from routers.rating import ensure_settings, load_standard_table, load_verdicts, unrated_race_ids
-        fixed_all = fixed_settlements(session, bets)
-        if full:
+        # 全レース分は重いので、しばらく使い回す(買い方を変えたときは設定の保存で捨てられる)
+        fixed_all = app_cache.get("fixed_all", lambda: fixed_settlements(session, bets))
+        import site_mode
+        if full and not site_mode.READ_ONLY:      # 全レースを計算し直すのは重いので、Render(見るだけ)ではしない
             no_rating = unrated_race_ids(session)
             ai_full = ai_settlements(session, bets, ensure_settings(session), load_standard_table(session),
                                      load_verdicts(session), no_rating)
@@ -448,11 +452,12 @@ def ai_settlements(session, bets, s, table, verdicts, no_rating, race_ids=None) 
     return app_cache.get("ai_settle", load)
 
 
-def fixed_settlements(session, bets) -> dict:
+def fixed_settlements(session, bets, race_ids=None) -> dict:
     """記録しておいたAIの予想(順位)と今の買い方で、払戻金のあるレースを精算する {race_id: settle}。
-    順位は記録したときのままなので、あとから設定や学習を変えても結果は変わらない。"""
+    順位は記録したときのままなので、あとから設定や学習を変えても結果は変わらない。
+    race_ids を渡せば、そのレースだけ(全レース分は重いので、要るときだけにする)。"""
     from snapshot import load_snapshots
-    snaps = load_snapshots(session)
+    snaps = load_snapshots(session, race_ids)
     payouts = load_payouts(session, list(snaps))
     out = {}
     for rid, ranking in snaps.items():
@@ -594,7 +599,7 @@ def results_list(request: Request, date: str = "", venue: str = "", hit: int = 0
         # 回収率はその日の分だけ(全期間・場ごとの全期間は「的中率」の画面)
         day_ids = [r.id for r in races_all if r.date == date]
         ai_all = ai_settlements(session, bets, s, table, verdicts, no_rating, race_ids=day_ids)
-        fixed_all = fixed_settlements(session, bets)
+        fixed_all = fixed_settlements(session, bets, day_ids)     # まとめはこの日の分だけなので、この日だけ精算する
         my_all = my_settlements(session, day_ids)
         meta = {r.id: (r.date, r.venue) for r in races_all}
         scopes = [

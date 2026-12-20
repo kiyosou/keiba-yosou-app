@@ -135,7 +135,8 @@
             <th class="sort-th" data-key="rank" data-first="asc">順位<span class="sort-ind"></span></th><th class="sort-th" data-key="uma" data-first="asc">馬番<span class="sort-ind"></span></th><th>馬名</th><th>騎手</th>
             <th class="sort-th" data-key="ability" data-first="desc">能力値<span class="sort-ind"></span></th><th>展開<br><span class="th-sub">(テン/上がり)</span></th><th>当日の加減点</th><th>手動</th><th>合計</th>
             <th class="sort-th" data-key="odds" data-first="asc">単勝<span class="sort-ind"></span><br><span class="th-sub">(人気)</span></th><th>馬体重</th>
-            {% if has_model %}<th>勝率</th><th class="sort-th" data-key="ev" data-first="desc">期待値<span class="sort-ind"></span></th>{% endif %}
+            {% if has_model %}<th class="ai-col" title="オッズを使わず、能力値とルールだけで出した勝率">AIだけ<br><span class="th-sub">勝率</span></th><th class="sort-th ai-col" data-key="evai" data-first="desc" title="AIだけの勝率 × 単勝オッズ">AIだけ<span class="sort-ind"></span><br><span class="th-sub">期待値</span></th>
+            <th title="オッズ(世間の見方)を土台に、ルールで上げ下げした勝率">オッズ込み<br><span class="th-sub">勝率</span></th><th class="sort-th" data-key="ev" data-first="desc">オッズ込み<span class="sort-ind"></span><br><span class="th-sub">期待値</span></th>{% endif %}
             {% if has_finish %}<th>着順</th>{% endif %}
         </tr>
     </thead>
@@ -143,7 +144,7 @@
     {% for r in rows %}
         <tr id="horse-{{ r.horse.id }}" class="main-row {% if r.rank == 1 %}rank-1{% endif %}"
             data-rank="{{ r.rank }}" data-uma="{{ r.horse.umaban or '' }}" data-ability="{{ r.ability.value if r.ability.value is not none else '' }}"
-            data-odds="{{ r.horse.odds or '' }}" data-ev="{{ r.ev or '' }}">
+            data-odds="{{ r.horse.odds or '' }}" data-ev="{{ r.ev or '' }}" data-evai="{{ r.ai_ev or '' }}">
             <td>{{ r.rank }}</td>
             <td class="uma-cell">{{ uma(r.horse.umaban, r.horse.waku, rows|length) }}</td>
             <td class="wrap-cell">
@@ -173,12 +174,14 @@
             <td class="num-cell total-cell">{{ r.total }}</td>
             <td class="num-cell">{% if r.horse.odds %}{{ r.horse.odds }}<br><span class="muted-text">({{ r.live.popularity if r.live and r.live.popularity else "-" }})</span>{% else %}-{% endif %}</td>
             <td class="num-cell">{% if r.live and r.live.body_weight %}{{ r.live.body_weight }}<br><span class="muted-text">({{ "%+d"|format(r.live.body_weight_diff) if r.live.body_weight_diff is not none else "-" }})</span>{% else %}-{% endif %}</td>
-            {% if has_model %}<td class="num-cell">{{ r.win_prob }}%</td>
+            {% if has_model %}<td class="num-cell ai-col">{{ r.ai_prob }}%</td>
+            <td class="num-cell ev-cell ai-col {{ 'ev-good' if r.ai_ev and r.ai_ev >= 1.2 else ('ev-ok' if r.ai_ev and r.ai_ev >= 1.0 else '') }}">{{ "%.2f"|format(r.ai_ev) if r.ai_ev else "-" }}</td>
+            <td class="num-cell">{{ r.win_prob }}%</td>
             <td class="num-cell ev-cell {{ 'ev-good' if r.ev and r.ev >= 1.2 else ('ev-ok' if r.ev and r.ev >= 1.0 else '') }}">{{ "%.2f"|format(r.ev) if r.ev else "-" }}</td>{% endif %}
             {% if has_finish %}<td class="num-cell">{{ r.finish if r.finish else "-" }}</td>{% endif %}
         </tr>
         <tr class="detail-row">
-            <td colspan="{{ 11 + (2 if has_model else 0) + (1 if has_finish else 0) }}">
+            <td colspan="{{ 11 + (4 if has_model else 0) + (1 if has_finish else 0) }}">
                 <details>
                     <summary>能力値の内訳・手動の加減点</summary>
                     {% if not r.has_data %}

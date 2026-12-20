@@ -4,6 +4,7 @@ create_all は「まだ無いテーブル」しか作らないので、既存の
 別のテーブルとして持たせている。
 """
 from sqlmodel import SQLModel, Field
+from sqlalchemy import Column, LargeBinary
 
 
 class RaceInfo(SQLModel, table=True):
@@ -203,3 +204,11 @@ class AiSnapshot(SQLModel, table=True):
     race_id: int = Field(index=True)
     created_at: str = ""
     ranking_json: str = "[]"   # [{"rank": 1, "umaban": 5, "name": "...", "total": 72.3}, ...]
+
+
+class CacheBlob(SQLModel, table=True):
+    """重い集計(コースの平均・相手関係・コースの脚質など)を、PCで作ったときに置いておく場所。
+    Render(見るだけ・メモリ512MB)は、全件から作らずにここから読む。中身は pickle を zlib で縮めたもの。"""
+    key: str = Field(primary_key=True)
+    updated_at: str = ""
+    data: bytes = Field(default=b"", sa_column=Column(LargeBinary))

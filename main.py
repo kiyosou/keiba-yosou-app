@@ -16,6 +16,16 @@ app = FastAPI(**({"docs_url": None, "redoc_url": None, "openapi_url": None} if s
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.on_event("startup")
+async def limit_threads():
+    """見るだけ(Render・メモリ512MB)のときは、同時に動かす画面の処理を少なくする。
+    重い画面がいくつも同時に動くと、そのぶんメモリを同時に使ってあふれるため。"""
+    import site_mode
+    if site_mode.READ_ONLY:
+        import anyio.to_thread
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 4
+
+
+@app.on_event("startup")
 def on_startup():
     if create_db_and_tables():
         # 前の仕組み(レースごとに過去走をコピー)から、馬の台帳に1回だけ移す
@@ -138,3 +148,5 @@ app.include_router(rating.router)
 app.include_router(import_entries.router)
 app.include_router(import_results.router)
 app.include_router(course.router)
+
+

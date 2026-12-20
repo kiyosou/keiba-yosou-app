@@ -108,8 +108,10 @@ def load_payouts(session, race_ids: list[int]) -> dict:
     result: dict[int, dict] = {}
     if not race_ids:
         return result
-    for p in session.exec(select(Payout).where(Payout.race_id.in_(race_ids))).all():
-        result.setdefault(p.race_id, {})[(p.kind, p.combo)] = p.amount
+    # ORM のオブジェクトを作らず、値だけ読む(全レース分だと数十万行になり、メモリを大きく使うため)
+    for rid, kind, combo, amount in session.exec(
+            select(Payout.race_id, Payout.kind, Payout.combo, Payout.amount).where(Payout.race_id.in_(race_ids))):
+        result.setdefault(rid, {})[(kind, combo)] = amount
     return result
 
 

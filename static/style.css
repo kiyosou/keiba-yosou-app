@@ -1158,3 +1158,6 @@ body.read-only .results-table th:last-child, body.read-only .results-table td:la
 .formation-label { font-size: 0.78rem; color: var(--text-muted); }
 .formation-nige .formation-label { color: #B0201E; font-weight: 700; }
 .formation-note { margin: 0.2rem 0 0.6rem; }
+
+/* レーティング: AIだけの勝率・期待値の列(オッズ込みと見分ける) */
+.rating-table .ai-col { background: #F6F9F3; }
