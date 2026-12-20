@@ -3,7 +3,27 @@
 {% block content %}
 {% from "uma.html" import uma %}
 <h1>{{ race_label }} 予想ランキング</h1>
-{% if back_url %}
+{% if race %}
+<div class="race-step">
+    {% if prev_race %}<a class="race-step-btn" href="/horses/ranking-page/{{ prev_race.id }}{{ keep }}">← {{ prev_race.venue }}{{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}
+    <a class="race-step-list" href="{{ back_url }}">レース一覧</a>
+    {% if next_race %}<a class="race-step-btn" href="/horses/ranking-page/{{ next_race.id }}{{ keep }}">{{ next_race.venue }}{{ next_race.race_number }}R →</a>{% else %}<span></span>{% endif %}
+</div>
+<div class="race-nav">
+    {% for r in same_day %}
+    <a href="/horses/ranking-page/{{ r.id }}{{ keep }}" class="{% if r.id == race.id %}current{% endif %}">{{ r.race_number }}R</a>
+    {% endfor %}
+</div>
+{% if other_venues %}
+<div class="race-nav other-venues">
+    <span class="muted-text">同じ日のほかの場:</span>
+    {% for r in other_venues %}
+    <a href="/horses/ranking-page/{{ r.id }}">{{ r.venue }}{{ r.race_number }}R</a>
+    {% endfor %}
+</div>
+{% endif %}
+<p class="page-nav"><a href="/rating/race/{{ race.id }}">このレースのレーティング</a></p>
+{% elif back_url %}
 <p class="page-nav"><a href="{{ back_url }}">この日のレース一覧に戻る</a></p>
 {% endif %}
 <table>

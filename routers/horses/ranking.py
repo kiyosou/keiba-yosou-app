@@ -30,6 +30,19 @@ def ranking_page(
                 rated = {}
             from routers.rating import finishes_for_race
             finishes = finishes_for_race(session, race)   # 結果があれば着順も出す
+        # 同じ日のレース(前後のレース・レース番号・ほかの場)へのリンク
+        same_day, prev_race, next_race, other_venues = [], None, None, []
+        if race:
+            all_day = session.exec(select(Race).where(Race.date == race.date)
+                                   .order_by(Race.venue, Race.race_number)).all()
+            same_day = [r for r in all_day if r.venue == race.venue]
+            idx = [r.id for r in same_day].index(race.id)
+            prev_race = same_day[idx - 1] if idx > 0 else None
+            next_race = same_day[idx + 1] if idx + 1 < len(same_day) else None
+            others = [o for o in all_day if o.venue != race.venue]
+            for v in sorted({o.venue for o in others}):
+                cands = [o for o in others if o.venue == v]
+                other_venues.append(min(cands, key=lambda o: abs(o.race_number - race.race_number)))
         horse_list = []
         for h in horses:
             r = rated.get(h.id)
@@ -50,7 +63,14 @@ def ranking_page(
             })
         horse_list.sort(key=lambda x: x["score"], reverse=True)
 
+    # レースを移っても「レース一覧に戻る」の行き先を保てるように、受け取った条件を引き継ぐ
+    from urllib.parse import urlencode
+    keep = urlencode({k: v for k, v in (("back_date", back_date), ("venue", venue), ("surface", surface),
+                                        ("min_distance", min_distance), ("max_distance", max_distance)) if v})
     back_url = ""
+    if not back_date and race:
+        back_date = race.date
+        venue = venue or race.venue
     if back_date:
         params = []
         if venue:
@@ -67,5 +87,6 @@ def ranking_page(
         "request": request, "horses": horse_list,
         "race_label": race_label(race) if race else "",
         "race_id": race_id, "back_url": back_url,
-        "has_finish": bool(finishes),
+        "has_finish": bool(finishes), "race": race, "same_day": same_day, "prev_race": prev_race,
+        "next_race": next_race, "other_venues": other_venues, "keep": ("?" + keep) if keep else "",
     })
