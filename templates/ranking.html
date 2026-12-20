@@ -22,14 +22,18 @@
     {% endfor %}
 </div>
 {% endif %}
-<p class="page-nav"><a href="/rating/race/{{ race.id }}">このレースのレーティング</a></p>
 {% elif back_url %}
 <p class="page-nav"><a href="{{ back_url }}">この日のレース一覧に戻る</a></p>
 {% endif %}
-<table>
-    <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th>オッズ</th>{% if has_finish %}<th>着順</th>{% endif %}<th></th></tr>
+<p class="muted-text small">見出しの「順位・馬番・オッズ・着順」を押すと並べ替えられます(もう一度押すと逆順)。</p>
+<table class="ranking-table">
+    <thead>
+    <tr><th class="sort-th sorted" data-key="rank" data-first="asc">順位<span class="sort-ind"> ▲</span></th><th class="sort-th" data-key="uma" data-first="asc">馬番<span class="sort-ind"></span></th><th>馬名</th><th>脚質</th><th>タグ</th><th>スコア<br><span class="th-sub">(レーティング)</span></th><th class="sort-th" data-key="odds" data-first="asc">オッズ<span class="sort-ind"></span></th>{% if has_finish %}<th class="sort-th" data-key="finish" data-first="asc">着順<span class="sort-ind"></span></th>{% endif %}<th></th></tr>
+    </thead>
+    <tbody>
     {% for horse in horses %}
-    <tr class="{% if loop.index == 1 %}rank-1{% endif %}">
+    <tr class="{% if loop.index == 1 %}rank-1{% endif %}" data-rank="{{ loop.index }}" data-uma="{{ horse.umaban or '' }}"
+        data-odds="{{ horse.odds or '' }}" data-finish="{{ horse.finish if horse.finish and horse.finish < 90 else '' }}">
         <td>{{ loop.index }}</td>
         <td class="uma-cell">{{ uma(horse.umaban, horse.waku, horses|length) }}</td>
         <td><a href="/horses/profile/{{ horse.name }}">{{ horse.name }}</a></td>
@@ -48,7 +52,40 @@
         </td>
     </tr>
     {% endfor %}
+    </tbody>
 </table>
+<script>
+// 表の並べ替え(見出しをクリック。もう一度押すと逆順。値が無い馬は常に下)
+(function () {
+    const table = document.querySelector(".ranking-table");
+    if (!table) return;
+    const tbody = table.tBodies[0];
+    let curKey = "rank", curDir = "asc";
+    table.querySelectorAll(".sort-th").forEach(th => {
+        th.addEventListener("click", () => {
+            const key = th.dataset.key;
+            const dir = (curKey === key) ? (curDir === "asc" ? "desc" : "asc") : th.dataset.first;
+            curKey = key; curDir = dir;
+            const rows = [...tbody.rows].map(tr => {
+                const v = parseFloat(tr.dataset[key]);
+                return { tr, v: isNaN(v) ? null : v, rank: parseFloat(tr.dataset.rank) || 0 };
+            });
+            rows.sort((a, b) => {
+                if (a.v === null && b.v === null) return a.rank - b.rank;
+                if (a.v === null) return 1;
+                if (b.v === null) return -1;
+                if (a.v !== b.v) return dir === "asc" ? a.v - b.v : b.v - a.v;
+                return a.rank - b.rank;
+            });
+            rows.forEach(r => tbody.appendChild(r.tr));
+            table.querySelectorAll(".sort-th").forEach(h => {
+                h.classList.toggle("sorted", h === th);
+                h.querySelector(".sort-ind").textContent = (h === th) ? (dir === "asc" ? " ▲" : " ▼") : "";
+            });
+        });
+    });
+})();
+</script>
 
 <p class="page-nav">
     <a href="/rating/race/{{ race_id }}">レーティングの詳しい内訳を見る</a>
