@@ -59,6 +59,27 @@ async def results_import(request: Request, raw_text: str = Form(""),
     return RedirectResponse(f"/day-import/progress/{job_id}", status_code=303)
 
 
+@router.post("/day-import/results-saved")
+def results_import_saved(ym: str = Form("")):
+    """「データ/結果つき過去レース」に保存してある月の結果と払戻金(結果_YYYYMM.txt・払戻_YYYYMM.txt)を取り込む。
+    取り込み漏れの月を入れ直すとき用(同じ結果を入れ直しても重複しない)。job_id を返す。"""
+    import jra_fetch
+    if not re.fullmatch(r"\d{6}", ym or ""):
+        return {"error": "ym は YYYYMM で指定してください"}
+    folder = jra_fetch.data_dir() / "結果つき過去レース"
+    files = [folder / f"結果_{ym}.txt", folder / f"払戻_{ym}.txt"]
+    sources = [(f.name, f.read_text(encoding="utf-8")) for f in files if f.exists()]
+    if not sources:
+        return {"error": f"{ym} のファイルがありません"}
+    days, errors = parse_sources(sources)
+    use = [d for d in days if d["finishes"] or d["payouts"]]
+    total_horses = sum(len(d["finishes"]) for d in use)
+    total_races = len({(d["date"], d["venue"], f["race"]) for d in use for f in d["finishes"]})
+    job_id = start_job("results", use, errors, total_horses, total_races, run_results)
+    return {"job_id": job_id, "files": [n for n, _ in sources], "days": len(use),
+            "horses": total_horses, "races": total_races}
+
+
 def run_results(job: dict, session, days: list[dict]):
     done = []
     for day in days:
