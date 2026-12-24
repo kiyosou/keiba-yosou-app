@@ -3,6 +3,7 @@
 {% block content %}
 {% from "uma.html" import uma %}
 <h1>{{ race.venue }}{{ race.race_number }}R {{ strip_grade(race.race_name) }}{% set g = grade_of(race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</h1>
+{% if race.venue == "中山" %}<div class="ai-switch ai-switch-right" role="group" aria-label="AIの切り替え"><a href="/rating/race/{{ race.id }}" class="on" aria-current="page">全場共通AI</a><a href="/tokka/nakayama/{{ race.id }}">中山AI</a></div>{% endif %}
 <p class="muted-text">{{ race.date }} ／ {{ race.surface }}{{ race.distance }}m ／ {{ condition }} ／ 馬場: {{ race.track_condition or "未設定" }}{% if odds_time %} ／ オッズ {{ odds_time }} 取り込み{% endif %}</p>
 {% if race_cls %}<p class="cls-line"><span class="cls-mark cls-{{ race_cls.key }}">{{ race_cls.mark }}</span><strong>{{ race_cls.label }}レース</strong> <span class="muted-text">{{ race_cls.reason }}</span></p>{% endif %}
 {% if course.chips %}<p class="course-chips">{% for c in course.chips %}<span class="course-chip {{ 'chip-steep' if c == '急坂' else ('chip-turf' if c == '芝スタート' else '') }}">{{ c }}</span>{% endfor %}</p>{% endif %}

@@ -304,7 +304,7 @@ def rate_race(session, race: Race, s: dict, standard_table: dict, verdicts: dict
         m = manuals.get(h.id)
         result = R.rate_horse(entry, runs_by_horse.get(h.id, []), race_d, styles, standard_table, s,
                               manual=m.points if m else 0.0)
-        result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "",
+        result.update({"horse": h, "entry": entry, "manual_note": m.note if m else "", "runs": runs_by_horse.get(h.id, []),
                        "has_data": e is not None, "live": lives.get(h.id),
                        "pace": {**race_d["pace"]["profiles"].get(h.name, {}), **race_d["pace"]["marks"].get(h.name, {})},
                        "pace_forecast": race_d["pace"]["forecast"], "pace_kind": race_d["pace"]["kind"],

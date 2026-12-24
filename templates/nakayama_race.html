@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}中山{{ race.race_number }}R 中山AI{% endblock %}
+{% block content %}
+{% from "uma.html" import uma %}
+<p class="page-nav"><a href="/tokka">← 特化AIを選ぶ</a></p>
+<div class="race-step">
+    {% if prev_race %}<a class="race-step-btn" href="/tokka/nakayama/{{ prev_race.id }}">← {{ prev_race.race_number }}R</a>{% else %}<span></span>{% endif %}
+    <a class="race-step-list" href="/rating?date={{ race.date }}&venue=中山">レース一覧</a>
+    {% if next_race %}<a class="race-step-btn" href="/tokka/nakayama/{{ next_race.id }}">{{ next_race.race_number }}R →</a>{% else %}<span></span>{% endif %}
+</div>
+<div class="race-nav">
+    {% for r in same_day %}
+    <a href="/tokka/nakayama/{{ r.id }}" class="{% if r.id == race.id %}current{% endif %}">{{ r.race_number }}R</a>
+    {% endfor %}
+</div>
+
+<div class="nk-title-row">
+    <div>
+        <h1>中山{{ race.race_number }}R {{ strip_grade(race.race_name) }}{% set g = grade_of(race.race_name) %}{% if g %} <span class="grade-tag grade-{{ g.key }}">{{ g.label }}</span>{% endif %}</h1>
+        <p class="muted-text">{{ race.date }} ／ {{ race.surface }}{{ race.distance }}m ／ {{ rows|length }}頭{% if condition %} ／ {{ condition }}{% endif %} ／ 馬場: {{ race.track_condition or "未設定" }}</p>
+    </div>
+    <div class="ai-switch" role="group" aria-label="AIの切り替え">
+        <a href="/rating/race/{{ race.id }}">全場共通AI</a>
+        <a href="/tokka/nakayama/{{ race.id }}" class="on" aria-current="page">中山AI</a>
+    </div>
+</div>
+
+{% if note %}
+<section class="card nk-note" id="nk-note">
+    <div class="nk-note-head">
+        <h2>中山{{ note.name }}の特徴</h2>
+        <button type="button" class="nk-note-toggle" aria-expanded="true" aria-controls="nk-note-body">閉じる ▴</button>
+        <span class="nk-verdict {{ 'go' if note.verdict == '勝負' else 'skip' }}">{{ '勝負できるコース' if note.verdict == '勝負' else '見送り推奨(勝負レースにしない)' }}</span>
+        <span class="bias-chip">今日の{{ bias.group }}: {{ bias.front_label }}・{{ bias.inner_label }}</span>
+    </div>
+    <div class="nk-note-body" id="nk-note-body">
+        <div><b class="nk-win">勝ちパターン</b> {{ note.win }}</div>
+        <div><b class="nk-lose">負けパターン</b> {{ note.lose }}</div>
+        <div><b>枠</b> {{ note.gate }}</div>
+        <div><b>流れ</b> {{ note.flow }}</div>
+    </div>
+</section>
+{% else %}
+<p class="muted-text">このコース({{ race.surface }}{{ race.distance }}m)の特徴は、まだ登録していません。4角の位置・リピーターなどの共通の加点だけで順位を付けています。</p>
+{% endif %}
+
+{% if diff %}
+<p class="nk-diff">全場共通AIの1位 {{ uma(diff.umaban, None, rows|length) }} {{ diff.name }} → 中山AIでは<strong>{{ diff.rank }}位</strong>。理由: {{ diff.reasons }}</p>
+{% endif %}
+
+<div class="table-scroll">
+<table class="rating-table nk-table">
+    <thead>
+        <tr><th>順位</th><th>馬番</th><th>馬名</th><th>脚質</th><th>4角の予想</th><th>中山ポイント</th>
+            <th>中山AIの点</th><th>共通AI<br><span class="th-sub">(順位)</span></th><th>単勝<br><span class="th-sub">(人気)</span></th>
+            {% if has_finish %}<th>着順</th>{% endif %}</tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+        <tr class="{% if r.nk_rank == 1 %}rank-1{% endif %}">
+            <td>{{ r.nk_rank }}</td>
+            <td class="uma-cell">{{ uma(r.horse.umaban, r.horse.waku, rows|length) }}</td>
+            <td><a href="/horses/profile/{{ r.horse.name|urlencode }}">{{ r.horse.name }}</a><br><span class="muted-text">{{ r.entry.sex_age }} {{ r.entry.jockey }}{% if r.entry.weight %} {{ r.entry.weight }}kg{% endif %}</span></td>
+            <td>{{ r.entry.running_style or "-" }}</td>
+            <td class="{% if r.nk_pos and r.nk_pos <= 5 %}nk-front{% elif r.nk_pos and r.nk_pos >= 9 %}nk-back{% endif %}">{% if r.nk_pos %}{{ r.nk_pos }}番手{% else %}-{% endif %}</td>
+            <td class="nk-tags">{% for t in r.nk_tags %}<span class="nk-tag {{ 'plus' if t.plus else 'minus' }}">{{ t.text }}</span>{% endfor %}</td>
+            <td><strong>{{ r.nk_total }}</strong><br><span class="muted-text">{{ "%+.1f"|format(r.nk_points) }}</span></td>
+            <td>{{ r.total }}<br><span class="muted-text">({{ r.base_rank }}位)</span></td>
+            <td>{% if r.horse.odds %}{{ r.horse.odds }}{% else %}-{% endif %}{% if r.nk_pop %}<br><span class="muted-text">({{ r.nk_pop }})</span>{% endif %}</td>
+            {% if has_finish %}<td>{{ r.finish if r.finish and r.finish < 90 else "-" }}</td>{% endif %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+<p class="muted-text">中山AIの点 = 全場共通AIの合計点 + 中山ポイント。点数はまだ試し中で、中山の過去データで確かめてから調整します。</p>
+<script>
+(function () {
+    const box = document.getElementById('nk-note');
+    if (!box) return;
+    const btn = box.querySelector('.nk-note-toggle');
+    const body = document.getElementById('nk-note-body');
+    function set(open) {
+        body.hidden = !open;
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.textContent = open ? '閉じる ▴' : '開く ▾';
+    }
+    let open = true;
+    try { open = localStorage.getItem('nkNoteClosed') !== '1'; } catch (e) {}
+    set(open);
+    btn.addEventListener('click', function () {
+        open = !open; set(open);
+        try { localStorage.setItem('nkNoteClosed', open ? '0' : '1'); } catch (e) {}
+    });
+})();
+</script>
+{% endblock %}

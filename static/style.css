@@ -1161,3 +1161,52 @@ body.read-only .results-table th:last-child, body.read-only .results-table td:la
 
 /* レーティング: AIだけの勝率・期待値の列(オッズ込みと見分ける) */
 .rating-table .ai-col { background: #F6F9F3; }
+
+/* ===== サイドバーの見出しの開け閉め(2026-12) ===== */
+button.side-caption.side-toggle {
+    display: flex; justify-content: space-between; align-items: center; width: 100%;
+    background: none; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    font-family: inherit; text-align: left; cursor: pointer; min-height: 2rem;
+}
+button.side-caption.side-toggle:hover { color: #fff; }
+.side-arrow { font-size: 0.75rem; }
+.side-section.closed > :not(.side-caption) { display: none; }
+.sidebar .side-nav a.side-item.current { background: var(--gold, #C9A24B); color: var(--turf, #1F4D3A); font-weight: 700; }
+
+/* ===== 特化AI・中山AI(2026-12) ===== */
+.tokka-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+.tokka-card {
+    display: flex; flex-direction: column; gap: 0.5rem; background: #fff; border: 2px solid var(--turf, #1F4D3A);
+    border-radius: 12px; padding: 1.1rem 1.3rem; color: inherit; text-decoration: none;
+}
+.tokka-card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); text-decoration: none; }
+.tokka-card p { margin: 0; }
+.tokka-soon { border: 1px dashed #b9b19c; background: #faf8f2; color: #5a6b60; }
+.tokka-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.tokka-name { font-family: var(--serif, serif); font-size: 1.5rem; font-weight: 700; }
+.tokka-badge { background: var(--turf, #1F4D3A); color: #fff; border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.8rem; font-weight: 700; }
+.tokka-go { font-weight: 700; color: var(--turf, #1F4D3A); }
+.nk-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.nk-tag { font-size: 0.78rem; border-radius: 4px; padding: 0.15rem 0.45rem; white-space: nowrap; }
+.nk-tag.plus { background: #e3efe7; color: #1f4d33; }
+.nk-tag.minus { background: #f7e1dc; color: #8a2f1d; }
+.nk-title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.8rem; }
+.nk-title-row h1 { margin-bottom: 0.2rem; }
+.ai-switch { display: flex; border: 1px solid var(--turf, #1F4D3A); border-radius: 8px; overflow: hidden; }
+.ai-switch a { padding: 0.45rem 1rem; text-decoration: none; color: var(--turf, #1F4D3A); background: #fff; }
+.ai-switch a.on { background: var(--turf, #1F4D3A); color: #fff; font-weight: 700; }
+.nk-note { margin-top: 0.8rem; }
+.nk-note-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.nk-note-head h2 { margin: 0; font-size: 1.1rem; }
+.nk-note-toggle { margin: 0; padding: 0.2rem 0.7rem; font-size: 0.85rem; background: #fff; color: var(--turf, #1F4D3A); border: 1px solid #c9c1ad; }
+.nk-verdict { border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.8rem; font-weight: 700; }
+.nk-verdict.go { background: var(--turf, #1F4D3A); color: #fff; }
+.nk-verdict.skip { background: #efe4c2; color: #5b4710; }
+.nk-note-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 0.4rem 1.5rem; margin-top: 0.6rem; line-height: 1.6; }
+.nk-win { color: #1f4d33; margin-right: 0.4rem; }
+.nk-lose { color: #8a2f1d; margin-right: 0.4rem; }
+.nk-diff { background: #fff; border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 0.6rem 0.9rem; }
+.nk-front { color: #1f4d33; font-weight: 700; }
+.nk-back { color: #8a2f1d; font-weight: 700; }
+.table-scroll { overflow-x: auto; }
+.ai-switch-right { float: right; margin-top: -0.4rem; }

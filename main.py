@@ -9,7 +9,7 @@ import site_mode
 from database import create_db_and_tables
 from templates import templates
 from routers import races, horses, results, favorites, standard_times, analysis, day_import, rating
-from routers import import_entries, import_results, course
+from routers import import_entries, import_results, course, tokka
 
 # 見るだけモード(公開用)では、全部の操作を試せる /docs などを出さない
 app = FastAPI(**({"docs_url": None, "redoc_url": None, "openapi_url": None} if site_mode.READ_ONLY else {}))
@@ -148,5 +148,6 @@ app.include_router(rating.router)
 app.include_router(import_entries.router)
 app.include_router(import_results.router)
 app.include_router(course.router)
+app.include_router(tokka.router)
 
 

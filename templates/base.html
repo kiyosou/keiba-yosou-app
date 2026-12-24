@@ -31,8 +31,8 @@
                     </form>
                 </div>
 
-                <div class="side-section admin-only">
-                    <div class="side-caption">登録</div>
+                <div class="side-section admin-only" data-sec="登録">
+                    <button type="button" class="side-caption side-toggle" aria-expanded="true">登録<span class="side-arrow" aria-hidden="true">▾</span></button>
                     <a href="/day-import" class="side-item">データ取り込み</a>
                     <div class="side-fly">
                         <button type="button" class="side-item fly-toggle">手動取り込み ›</button>
@@ -43,16 +43,22 @@
                     </div>
                 </div>
 
-                <div class="side-section">
-                    <div class="side-caption">レース</div>
+                <div class="side-section" data-sec="レース">
+                    <button type="button" class="side-caption side-toggle" aria-expanded="true">レース<span class="side-arrow" aria-hidden="true">▾</span></button>
                     <a href="/races" class="side-item">レース一覧</a>
                     <a href="/rating" class="side-item">レーティング</a>
                     <a href="/horses" class="side-item">馬一覧</a>
                     <a href="/favorites" class="side-item admin-only">お気に入り馬</a>
                 </div>
 
-                <div class="side-section">
-                    <div class="side-caption">結果</div>
+                <div class="side-section" data-sec="特化AI">
+                    <button type="button" class="side-caption side-toggle" aria-expanded="true">特化AI<span class="side-arrow" aria-hidden="true">▾</span></button>
+                    <a href="/tokka" class="side-item">特化AIを選ぶ</a>
+                    <a href="/tokka/nakayama" class="side-item">中山AI</a>
+                </div>
+
+                <div class="side-section" data-sec="結果">
+                    <button type="button" class="side-caption side-toggle" aria-expanded="true">結果<span class="side-arrow" aria-hidden="true">▾</span></button>
                     <a href="/results/list" class="side-item">結果一覧</a>
                     <a href="/results/stats" class="side-item">的中率</a>
                     <a href="/results/bets" class="side-item">買い目を試す</a>
@@ -60,8 +66,8 @@
                     <a href="/course" class="side-item">コース傾向</a>
                 </div>
 
-                <div class="side-section">
-                    <div class="side-caption">設定・確認</div>
+                <div class="side-section" data-sec="設定・確認">
+                    <button type="button" class="side-caption side-toggle" aria-expanded="true">設定・確認<span class="side-arrow" aria-hidden="true">▾</span></button>
                     <div class="side-fly admin-only">
                         <button type="button" class="side-item fly-toggle">基準タイム ›</button>
                         <div class="fly-panel">
@@ -72,8 +78,8 @@
                     <a href="/rating/check" class="side-item">大敗確認</a>
                 </div>
 
-                <div class="side-section admin-only">
-                    <div class="side-caption">学習</div>
+                <div class="side-section admin-only" data-sec="学習">
+                    <button type="button" class="side-caption side-toggle" aria-expanded="true">学習<span class="side-arrow" aria-hidden="true">▾</span></button>
                     <a href="/rating/settings" class="side-item">ルール設定</a>
                     <a href="/rating/learn" class="side-item">加減点学習</a>
                 </div>
@@ -119,6 +125,39 @@
             }
         });
     });
+    // サイドバーの見出し(登録・レース・特化AI…)を押すと中身を開け閉めする。開け閉めの状態はブラウザに覚えておく。
+    // 最初は「レース」「特化AI」だけ開く。今いる画面のある見出しは、いつも開く。
+    (function () {
+        const defaults = { '登録': false, 'レース': true, '特化AI': true, '結果': false, '設定・確認': false, '学習': false };
+        let saved = {};
+        try { saved = JSON.parse(localStorage.getItem('sideOpen') || '{}'); } catch (e) {}
+        const path = location.pathname;
+        document.querySelectorAll('.side-section[data-sec]').forEach(function (sec) {
+            const key = sec.dataset.sec;
+            const btn = sec.querySelector('.side-toggle');
+            const here = Array.from(sec.querySelectorAll('a[href]')).some(function (a) {
+                const h = a.getAttribute('href');
+                return h !== '/' && (path === h || path.indexOf(h + '/') === 0);
+            });
+            if (here) sec.querySelectorAll('a[href]').forEach(function (a) {
+                const h = a.getAttribute('href');
+                if (path === h || path.indexOf(h + '/') === 0) a.classList.add('current');
+            });
+            function set(open) {
+                sec.classList.toggle('closed', !open);
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                btn.querySelector('.side-arrow').textContent = open ? '▾' : '▸';
+            }
+            set(here || (key in saved ? saved[key] : (key in defaults ? defaults[key] : true)));
+            btn.addEventListener('click', function () {
+                const open = sec.classList.contains('closed');
+                set(open);
+                saved[key] = open;
+                try { localStorage.setItem('sideOpen', JSON.stringify(saved)); } catch (e) {}
+            });
+        });
+    })();
+
     document.addEventListener('click', function (e) {
         if (!e.target.closest('.side-fly')) {
             document.querySelectorAll('.side-fly.open').forEach(function (b) { b.classList.remove('open'); });

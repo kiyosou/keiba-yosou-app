@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}特化AIを選ぶ{% endblock %}
+{% block content %}
+<h1>特化AIを選ぶ</h1>
+<p class="muted-text">競馬場や条件にしぼって作ったAIです。いつものレーティング(全場共通AI)とは別に予想を出します。</p>
+<div class="tokka-grid">
+    <a class="tokka-card" href="/tokka/nakayama">
+        <div class="tokka-head"><span class="tokka-name">中山AI</span><span class="tokka-badge">試し中</span></div>
+        <p>中山の芝・ダート全コース。直線が短く急坂がある中山に合わせて、4角の位置を一番重く見ます。</p>
+        <p class="nk-tags">
+            <span class="nk-tag plus">4角5番手以内</span><span class="nk-tag plus">コースごとの枠</span>
+            <span class="nk-tag plus">距離延長</span><span class="nk-tag plus">直線の長いコースからの替わり</span>
+            <span class="nk-tag plus">今日の馬場</span><span class="nk-tag plus">中山の同コースで好走</span>
+        </p>
+        <p class="muted-text">{% if nakayama_day %}次に見る開催: {{ nakayama_day }}{% else %}中山のレースがまだありません{% endif %}</p>
+        <span class="tokka-go">このAIで予想を見る →</span>
+    </a>
+    <div class="tokka-card tokka-soon">
+        <div class="tokka-head"><span class="tokka-name">次の特化AI</span></div>
+        <p>東京・阪神など、ほかの競馬場や条件のAIをあとで足せます。</p>
+        <p class="muted-text">準備中</p>
+    </div>
+</div>
+{% endblock %}
