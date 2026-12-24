@@ -1210,3 +1210,4 @@ button.side-caption.side-toggle:hover { color: #fff; }
 .nk-back { color: #8a2f1d; font-weight: 700; }
 .table-scroll { overflow-x: auto; }
 .ai-switch-right { float: right; margin-top: -0.4rem; }
+.nk-note-body[hidden] { display: none; }
