@@ -127,6 +127,20 @@ def _prev_day_stats(session, date: str):
             "cls_rates": cls_rates}
 
 
+def _all_paid(session, date: str) -> bool:
+    """その日のレースすべてに払戻金が入っているか(その日の競馬が全部終わって、結果を取り込み終えたか)。"""
+    import app_cache
+    from rating_models import Payout
+
+    def load():
+        ids = set(session.exec(select(Race.id).where(Race.date == date)).all())
+        if not ids:
+            return False
+        paid = set(session.exec(select(Payout.race_id).where(Payout.race_id.in_(list(ids))).distinct()).all())
+        return ids <= paid
+    return app_cache.get(f"home_paid:{date}", load)
+
+
 def build(session) -> dict:
     import app_cache
     import race_class as RCL
@@ -199,8 +213,10 @@ def build(session) -> dict:
     data["next"] = nxt
     data["is_today"] = date == today
     data["is_past"] = is_past
-    # 成績: 終わった日を見ているときはその日を含めて、一番新しい日の成績を出す
-    stats_before = (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d") if is_past else date
+    # 成績: 終わった日を見ているときはその日を含めて、一番新しい日の成績を出す。
+    # 今日でも、全レースの払戻金が入っていれば(今日の競馬が終わっていれば)今日の成績を出す。
+    include_day = is_past or (data["is_today"] and _all_paid(session, date))
+    stats_before = (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d") if include_day else date
     data["prev"] = app_cache.get(f"home_prev:{stats_before}", lambda: _prev_day_stats(session, stats_before))
     data["cls_meta"] = [(k, RCL.CLASSES[k]["label"], data["counts"].get(k, 0)) for k in CLS_ORDER
                         if k != "nodata" or data["counts"].get(k)]
